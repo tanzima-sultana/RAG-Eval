@@ -42,6 +42,8 @@ class PipelineRecord:
         self.query_calls = []
         self.retrieve_calls = []
         self.events = []
+        # The path of the test pipeline config the pipeline is given
+        self.pipeline_config_path = None
         # What the fake query layer gives back: (queries, hashes, paths)
         self.query_result = None
 
@@ -119,11 +121,11 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
     """
     Input: pytest's monkeypatch fixture; tmp_path; query_output_path, the value saved in the config.
     Output: a PipelineRecord the fakes fill.
-    What it does: points the pipeline at a test config file and replaces every loader and layer the Pipeline uses with
+    What it does: saves a test config file, keeps its path in the record, and replaces every loader and layer the Pipeline uses with
     a fake that records its arguments.
     """
     record = PipelineRecord()
-    monkeypatch.setattr(pipeline_module, "PIPELINE_CONFIG_PATH", save_config(tmp_path, query_output_path))
+    record.pipeline_config_path = save_config(tmp_path, query_output_path)
 
     def fake_load_chunks(chunk_path, chunk_hash):
         """
@@ -240,7 +242,7 @@ def test_pipeline_loads_the_chunks_embedding_model_and_indexes_of_a_faiss_setup(
     """
     record = use_fakes(monkeypatch, tmp_path)
 
-    Pipeline(save_best_setup(tmp_path, "FAISS"))
+    Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
 
     assert record.loaded_chunks == [("out/chunks/chunks_test", "testchunkhash")]
     assert record.built_embedding_models == [
@@ -259,7 +261,7 @@ def test_pipeline_loads_the_vectordb_of_a_vectordb_setup(tmp_path, monkeypatch):
     """
     record = use_fakes(monkeypatch, tmp_path)
 
-    Pipeline(save_best_setup(tmp_path, "VECTORDB"))
+    Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "VECTORDB"))
 
     assert record.loaded_vectordbs == [("qdrant_test", "embedding model", "http://qdrant-test:6333")]
     assert record.loaded_faiss == []
@@ -271,10 +273,10 @@ def test_pipeline_raises_for_an_unknown_dense_index_type(tmp_path, monkeypatch):
     Output: ValueError.
     What it does: checks the pipeline stops instead of running without a dense index.
     """
-    use_fakes(monkeypatch, tmp_path)
+    record = use_fakes(monkeypatch, tmp_path)
 
     with pytest.raises(ValueError, match="dense_index_type"):
-        Pipeline(save_best_setup(tmp_path, "OTHER"))
+        Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "OTHER"))
 
 
 def test_pipeline_raises_when_the_chunks_are_missing(tmp_path, monkeypatch):
@@ -283,11 +285,11 @@ def test_pipeline_raises_when_the_chunks_are_missing(tmp_path, monkeypatch):
     Output: FileNotFoundError.
     What it does: checks the pipeline tells the user to run the build first.
     """
-    use_fakes(monkeypatch, tmp_path)
+    record = use_fakes(monkeypatch, tmp_path)
     monkeypatch.setattr(pipeline_module, "load_chunks", lambda chunk_path, chunk_hash: None)
 
     with pytest.raises(FileNotFoundError, match="build.sh"):
-        Pipeline(save_best_setup(tmp_path, "FAISS"))
+        Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
 
 
 def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieval_layer_with_the_setup_folder(tmp_path, monkeypatch):
@@ -299,7 +301,7 @@ def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieva
     """
     record = use_fakes(monkeypatch, tmp_path, query_output_path="config/queries")
 
-    pipeline = Pipeline(save_best_setup(tmp_path, "FAISS", query_type="rewritten"))
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS", query_type="rewritten"))
 
     query_args, query_output_path = record.built_query_layers[0]
     assert query_output_path == "config/queries"
@@ -329,7 +331,7 @@ def test_invoke_makes_the_queries_first_and_then_retrieves_each_query(tmp_path, 
     everything the pipeline loaded, and nothing is returned.
     """
     record = use_fakes(monkeypatch, tmp_path)
-    pipeline = Pipeline(save_best_setup(tmp_path, "FAISS"))
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
     query = make_query("What is X?")
     record.query_result = ([query], ["queryhash"], ["querypath"])
 
@@ -350,7 +352,7 @@ def test_invoke_retrieves_each_query_of_a_multi_query_one_at_a_time(tmp_path, mo
     What it does: checks retrieval is called once per query, in the order of the queries, each with its own hash.
     """
     record = use_fakes(monkeypatch, tmp_path)
-    pipeline = Pipeline(save_best_setup(tmp_path, "FAISS", query_type="multi"))
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS", query_type="multi"))
     queries = [make_query("one", "multi"), make_query("two", "multi"), make_query("three", "multi")]
     record.query_result = (queries, ["hash1", "hash2", "hash3"], ["path1", "path2", "path3"])
 
@@ -373,7 +375,7 @@ def test_invoke_skips_a_hyde_query_the_llm_refused_to_write(tmp_path, monkeypatc
     What it does: checks nothing is retrieved for it.
     """
     record = use_fakes(monkeypatch, tmp_path)
-    pipeline = Pipeline(save_best_setup(tmp_path, "FAISS", query_type="hyde"))
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS", query_type="hyde"))
     refused_query = make_query(constants.I_DONT_KNOW, "hyde")
     record.query_result = ([refused_query], ["hydehash"], ["hydepath"])
 
@@ -390,7 +392,7 @@ def test_invoke_does_not_skip_an_i_dont_know_query_of_another_type(tmp_path, mon
     What it does: checks only HyDE queries are skipped for that text.
     """
     record = use_fakes(monkeypatch, tmp_path)
-    pipeline = Pipeline(save_best_setup(tmp_path, "FAISS"))
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
     query = make_query(constants.I_DONT_KNOW, "original")
     record.query_result = ([query], ["originalhash"], ["originalpath"])
 

@@ -2,6 +2,7 @@
 inputs:
   manifest_path: outputs/pdfa-eng-wds/build/pdfa-eng-wds_100_6651906afc4a.json                         # The build manifest; every chunk type and index it lists is benchmarked
   eval_dataset_metadata_path: outputs/pdfa-eng-wds/eval_dataset/eval_dataset_5f74faf08fdb_metadata.json   # The eval dataset metadata; the eval set it names is used
+  pipeline_config_path: config/pipeline_config.yaml                                               # The pipeline config each best setup's Pipeline reads
   output_path: outputs/                                                                           # Root output folder
 
 # 2. Query transformation

@@ -24,6 +24,7 @@ from rag.build.indexing.bm25_indexing import load_bm25_index_from_path
 from rag.build.indexing.faiss_indexing import load_faiss_index_from_path
 from rag.build.indexing.vectordb.qdrant import load_vectordb_from_path
 from rag.build.manifest import load_build_manifests
+from rag.serving.pipeline import Pipeline
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
 from schema.eval_dataset_metadata import EvalDatasetMetadata
@@ -303,6 +304,11 @@ if __name__ == "__main__":
 		query_llm_args,
 		query_benchmark_args
 	)
+
+	# loop over best_setup_paths
+	for best_setup_path in best_setup_paths:
+		print(f"\nBest setup : {best_setup_path}")
+		pipeline = Pipeline(args.pipeline_config_path, best_setup_path)
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)

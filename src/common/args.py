@@ -646,6 +646,8 @@ def parse_benchmark_config() -> argparse.Namespace:
 		help="The build manifest; every chunk type and index it lists is benchmarked")
 	parser.add_argument("--inputs.eval_dataset_metadata_path", dest="eval_dataset_metadata_path", type=str, required=True,
 		help="The eval dataset metadata; the eval set it names is used")
+	parser.add_argument("--inputs.pipeline_config_path", dest="pipeline_config_path", type=str, required=True,
+		help="The pipeline config each best setup's Pipeline reads")
 	parser.add_argument("--inputs.output_path", dest="output_path", type=str, required=True,
 		help="Root output folder")
 	parser.add_argument("--query.n_multi_qus", dest="n_multi_qus", type=int, required=True,

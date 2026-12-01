@@ -1,5 +1,4 @@
 import json
-import os
 
 import yaml
 
@@ -19,27 +18,20 @@ from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
 
 
-# The fixed path of the pipeline config: config/pipeline_config.yaml in the repo root
-PIPELINE_CONFIG_PATH = os.path.join(
-	os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
-	"config",
-	"pipeline_config.yaml"
-)
-
-
 class Pipeline:
-	def __init__(self, best_setup_path: str):
+	def __init__(self, pipeline_config_path: str, best_setup_path: str):
 		"""
-		Input: best_setup_path, one best setup file the benchmark saved.
+		Input: pipeline_config_path, the path of the pipeline config file; best_setup_path, one best setup file the
+		benchmark saved.
 		Output: nothing.
-		What it does: builds everything once, so every question reuses it. It reads the pipeline config from its fixed
-		path and the best setup file, then loads the chunks, the embedding model, the BM25 index and the dense index
+		What it does: builds everything once, so every question reuses it. It reads the pipeline config file and the
+		best setup file, then loads the chunks, the embedding model, the BM25 index and the dense index
 		(FAISS or the vector DB) of the setup, then builds the query layer, with the query folder of the config, and the
 		retrieval layer, with the retrieved folder of the setup. The context, prompt and answer layers are None until
 		they are built.
 		"""
 		# 1. The pipeline config
-		with open(PIPELINE_CONFIG_PATH, encoding="utf-8") as f:
+		with open(pipeline_config_path, encoding="utf-8") as f:
 			pipeline_config = yaml.safe_load(f)
 		query_output_path = pipeline_config["inputs"]["query_output_path"]
 
