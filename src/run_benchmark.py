@@ -145,15 +145,15 @@ def run_benchmark(
 	query_output_path: str,
 	query_llm_args: QueryLLMArgs,
 	query_benchmark_args: QueryBenchmarkArgs
-) -> list[Setup]:
+) -> list[str]:
 	"""
 	Input: args, the parsed args of the benchmark config; build_manifests and dataset_name, from
 	load_build_manifest_for_benchmark; eval_samples, from load_eval_samples_for_benchmark; queries_by_eval_sample_id,
 	query_output_path, query_llm_args and query_benchmark_args, from load_queries.
-	Output: the top setups, best first.
+	Output: the paths of the files of the best setups, best first.
 	What it does: loads the chunks, the BM25 index and the FAISS index and vector DB of every build setup, retrieves and
 	evaluates every query and adds a Setup of each to a list, then ranks the setups and saves the top ones, one file
-	each.
+	each, and returns the paths of those files.
 	"""
 	# 1. The chunks and indexes of every build setup in the manifest, one build hash at a time. One of FAISS and the
 	# vector DB can be None
@@ -267,16 +267,16 @@ def run_benchmark(
 	elapsed_time = time.time() - start_time
 	print("\nLoad build setups time : ", elapsed_time)
 
-	# 2. Rank the setups; the ranking saves the top ones, one file each, and returns them
+	# 2. Rank the setups; the ranking saves the top ones, one file each, and returns the paths of those files
 	print("\n\nSetup ranking")
 	start_time = time.time()
 
 	setup_benchmark_args = make_setup_benchmark_args(args)
-	top_setups = rank_setups(setups, setup_benchmark_args.n_top_setups, args.output_path, dataset_name)
+	best_setup_paths = rank_setups(setups, setup_benchmark_args.n_top_setups, args.output_path, dataset_name)
 
 	elapsed_time = time.time() - start_time
 	print("\nSetup ranking time : ", elapsed_time)
-	return top_setups
+	return best_setup_paths
 
 
 if __name__ == "__main__":
@@ -293,7 +293,7 @@ if __name__ == "__main__":
 	build_manifests, dataset_name = load_build_manifest_for_benchmark(args)
 	eval_samples = load_eval_samples_for_benchmark(args, dataset_name)
 	queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args = load_queries(args, eval_samples)
-	top_setups = run_benchmark(
+	best_setup_paths = run_benchmark(
 		args,
 		build_manifests,
 		dataset_name,

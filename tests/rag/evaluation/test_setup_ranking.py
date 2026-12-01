@@ -87,15 +87,17 @@ def make_setup(setup_hash, recall, mrr, reranking=False):
 # ---------- rank_setups ----------
 
 
-def get_setup_hashes(setups):
+def get_setup_hashes(best_setup_paths):
     """
-    Input: setups, a list of Setup.
-    Output: their setup hashes, in the same order.
-    What it does: collects the setup hash of each setup, so a test can compare the order.
+    Input: best_setup_paths, the file paths rank_setups returned.
+    Output: the setup hash of each file, in the same order.
+    What it does: takes the file name of each path without its .json ending, which is the setup hash, so a test can
+    compare the order.
     """
     setup_hashes = []
-    for setup in setups:
-        setup_hashes.append(setup.setup_hash)
+    for best_setup_path in best_setup_paths:
+        file_name = os.path.basename(best_setup_path)
+        setup_hashes.append(os.path.splitext(file_name)[0])
     return setup_hashes
 
 
@@ -122,18 +124,23 @@ def test_rank_setups_ranks_by_mean_recall_over_the_queries(tmp_path):
     assert get_setup_hashes(top_setups) == ["hnsw", "flat", "qdrant"]
 
 
-def test_rank_setups_returns_setups_not_scores(tmp_path):
+def test_rank_setups_returns_the_paths_of_the_saved_files_best_first(tmp_path):
     """
     Input: two setups, one query each.
-    Output: the top setups.
-    What it does: checks what comes back are Setup objects.
+    Output: the returned paths.
+    What it does: checks what comes back are the paths of the saved files, best first, and the files exist.
     """
-    setups = [make_setup("first", 0.9, 0.5), make_setup("second", 0.1, 0.5)]
+    setups = [make_setup("first", 0.1, 0.5), make_setup("second", 0.9, 0.5)]
 
-    top_setups = rank_setups(setups, 2, str(tmp_path), "dataset")
+    best_setup_paths = rank_setups(setups, 2, str(tmp_path), "dataset")
 
-    for top_setup in top_setups:
-        assert isinstance(top_setup, Setup)
+    setup_folder = os.path.join(str(tmp_path), "dataset", "setup")
+    assert best_setup_paths == [
+        os.path.join(setup_folder, "second.json"),
+        os.path.join(setup_folder, "first.json"),
+    ]
+    for best_setup_path in best_setup_paths:
+        assert os.path.exists(best_setup_path)
 
 
 def test_rank_setups_breaks_equal_recall_by_mrr(tmp_path):

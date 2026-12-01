@@ -363,12 +363,12 @@ def use_fake_benchmark_steps(monkeypatch, manifests, eval_samples):
     def fake_rank_setups(setups, n_top_setups, output_path, dataset_name):
         """
         Input: the arguments of rank_setups.
-        Output: a list of one placeholder top setup.
+        Output: a list of one placeholder best setup path.
         What it does: records the setups, n_top_setups, the output path and the dataset name.
         """
         record.ranked_calls.append((list(setups), n_top_setups, output_path, dataset_name))
         record.setups = list(setups)
-        return ["top setup"]
+        return ["best setup path"]
 
     monkeypatch.setattr(run_benchmark_module, "load_eval_dataset", fake_load_eval_dataset)
     monkeypatch.setattr(run_benchmark_module, "QueryTransformation", FakeQueryTransformation)
@@ -401,7 +401,7 @@ def prepare_run(tmp_path, monkeypatch, manifests, eval_samples, metadata_dataset
 def run_all_benchmark_steps(args):
     """
     Input: args, the parsed args of the benchmark config.
-    Output: the top setups run_benchmark returned.
+    Output: the best setup paths run_benchmark returned.
     What it does: calls the four benchmark steps in the order the main block does: the build manifests, the eval
     samples, the queries and the benchmark.
     """
@@ -669,12 +669,12 @@ def test_run_benchmark_skips_a_hyde_query_the_llm_refused_to_write(tmp_path, mon
 # ---------- the ranking and saving ----------
 
 
-def test_run_benchmark_ranks_with_n_top_setups_and_returns_the_top_setups(tmp_path, monkeypatch):
+def test_run_benchmark_ranks_with_n_top_setups_and_returns_the_best_setup_paths(tmp_path, monkeypatch):
     """
     Input: n_top_setups 2.
     Output: what rank_setups was given, and what run_benchmark returned.
     What it does: checks rank_setups gets n_top_setups from the args, the root output path and the dataset name, and
-    the top setups it gives back are returned.
+    the best setup paths it gives back are returned.
     """
     manifests = [make_manifest("build1", "dataset", True, False)]
     record, args = prepare_run(tmp_path, monkeypatch, manifests, make_eval_samples(1), n_top_setups=2)
@@ -686,7 +686,7 @@ def test_run_benchmark_ranks_with_n_top_setups_and_returns_the_top_setups(tmp_pa
     assert ranked_n_top_setups == 2
     assert ranked_output_path == str(tmp_path)
     assert ranked_dataset_name == "dataset"
-    assert returned == ["top setup"]
+    assert returned == ["best setup path"]
 
 
 # ---------- the setup settings ----------

@@ -7,15 +7,15 @@ from schema.setup import Setup
 from schema.setup import SetupScore
 
 
-def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, dataset_name: str) -> list[Setup]:
+def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, dataset_name: str) -> list[str]:
 	"""
 	Input: setups, one Setup per query, each holding the retrieved eval of that query; n_top_setups, the number of
 	setups to keep; output_path, the root output folder; dataset_name.
-	Output: the best n_top_setups setups, best first.
+	Output: the paths of the files of the best n_top_setups setups, best first.
 	What it does: groups the entries by setup hash, takes the mean hit, recall, MRR and nDCG of each group over its
 	entries, ranks the groups by mean recall and then mean MRR, prints the ranking, saves each top setup to its own file
-	{output_path}/{dataset_name}/setup/{setup_hash}.json, through a temporary file, and returns the top setups. A file
-	holds the setup without its per-query retrieved eval, its mean scores and its rank.
+	{output_path}/{dataset_name}/setup/{setup_hash}.json, through a temporary file, and returns the paths of those files.
+	A file holds the setup without its per-query retrieved eval, its mean scores and its rank.
 	"""
 	if n_top_setups < 1:
 		raise ValueError(f"n_top_setups ({n_top_setups}) must be at least 1.")
@@ -73,7 +73,7 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 	# 5. Save each top setup to its own file, through a temporary file
 	setup_path = paths.get_setup_path(output_path, dataset_name)
 	os.makedirs(setup_path, exist_ok=True)
-	top_setups = []
+	best_setup_paths = []
 	for rank in range(len(top_setup_scores)):
 		setup_score = top_setup_scores[rank]
 
@@ -95,7 +95,7 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 		os.replace(setup_file_path + ".tmp", setup_file_path)
 		print(f"Setup saved : {setup_file_path}")
 
-		top_setups.append(setup_score.setup)
+		best_setup_paths.append(setup_file_path)
 
-	# 6. The top setups, best first
-	return top_setups
+	# 6. The paths of the top setups' files, best first
+	return best_setup_paths

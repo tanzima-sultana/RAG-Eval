@@ -3,5 +3,4 @@
 
 # 1. Which best setup to serve, and where its caches are
 inputs:
-  best_setup_path: outputs/pdfa-eng-wds/best_setups/best_setups_fec52ec1befe_5f74faf08fdb_255f28f73c50.json   
-  query_path: outputs/queries                      
+  query_output_path: outputs/queries                      
