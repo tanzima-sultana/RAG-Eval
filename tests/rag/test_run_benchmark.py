@@ -25,6 +25,7 @@ from common.args import EmbeddingArgs
 from common.args import FaissArgs
 from common.args import IngestionArgs
 from common.args import QdrantArgs
+from common.args import QueryBenchmarkArgs
 from common.args import make_setup_benchmark_args
 from common.args import parse_benchmark_config
 from schema.eval_dataset_metadata import EvalDatasetMetadata
@@ -59,8 +60,8 @@ def make_parsed_args(tmp_path, manifest_path, eval_dataset_metadata_path, query_
         n_multi_qus=3,
         query_types=query_types,
         query_split="false",
-        val_queries_size=1,
-        test_queries_size=1,
+        val_queries_percentage=50,
+        test_queries_percentage=50,
         query_llm_model="ollama_chat/llama3.1:8b",
         query_llm_max_tokens=100,
         query_llm_timeout_seconds=30,
@@ -710,10 +711,13 @@ def test_parse_benchmark_config_reads_n_top_setups_from_the_setup_block(tmp_path
     What it does: checks n_top_setups is read from the file as an int.
     """
     config = {
-        "inputs": {"manifest_path": "m.json", "eval_dataset_metadata_path": "e.json", "output_path": "outputs/"},
+        "inputs": {
+            "manifest_path": "m.json", "eval_dataset_metadata_path": "e.json",
+            "pipeline_config_path": "p.yaml", "output_path": "outputs/",
+        },
         "query": {
             "n_multi_qus": 3, "query_types": ["original"], "query_split": False,
-            "val_queries_size": 1, "test_queries_size": 1,
+            "val_queries_percentage": 50, "test_queries_percentage": 50,
         },
         "query_llm": {
             "model": "ollama_chat/llama3.1:8b", "max_tokens": 100, "timeout_seconds": 30,
@@ -730,3 +734,136 @@ def test_parse_benchmark_config_reads_n_top_setups_from_the_setup_block(tmp_path
     parsed_args = parse_benchmark_config()
 
     assert parsed_args.n_top_setups == 4
+
+
+# ---------- split_queries_for_benchmark ----------
+
+
+def make_split_inputs(eval_sample_count):
+    """
+    Input: eval_sample_count, the number of eval samples.
+    Output: (eval_samples, queries_by_eval_sample_id).
+    What it does: makes placeholder eval samples with ids and, for each id, one placeholder queries entry.
+    """
+    eval_samples = []
+    queries_by_eval_sample_id = {}
+    for eval_sample_number in range(eval_sample_count):
+        eval_sample_id = f"eval_qna_{eval_sample_number}"
+        eval_samples.append(types.SimpleNamespace(id=eval_sample_id))
+        queries_by_eval_sample_id[eval_sample_id] = [f"queries of {eval_sample_id}"]
+    return eval_samples, queries_by_eval_sample_id
+
+
+def make_split_args(query_split=True, val_percentage=60, test_percentage=30):
+    """
+    Input: query_split and the two percentages.
+    Output: a QueryBenchmarkArgs with them.
+    What it does: fills the query types with original.
+    """
+    return QueryBenchmarkArgs(
+        query_types=[constants.ORIGINAL_QUERY],
+        query_split=query_split,
+        val_queries_percentage=val_percentage,
+        test_queries_percentage=test_percentage
+    )
+
+
+def get_eval_sample_ids(eval_samples):
+    """
+    Input: eval_samples.
+    Output: their ids, in order.
+    What it does: lists the ids, so two splits can be compared.
+    """
+    eval_sample_ids = []
+    for eval_sample in eval_samples:
+        eval_sample_ids.append(eval_sample.id)
+    return eval_sample_ids
+
+
+def test_split_queries_gives_the_same_disjoint_val_and_test_every_run():
+    """
+    Input: 10 eval samples, 60 percent val and 30 percent test, split twice.
+    Output: the val and test eval samples and queries.
+    What it does: checks the counts, that the split is the same every run, that val and test do not overlap and that each
+    side holds the queries of its own eval samples.
+    """
+    eval_samples, queries_by_eval_sample_id = make_split_inputs(10)
+    query_benchmark_args = make_split_args(True, 60, 30)
+
+    val_eval_samples, val_queries, test_eval_samples, test_queries = run_benchmark_module.split_queries_for_benchmark(
+        query_benchmark_args, eval_samples, queries_by_eval_sample_id
+    )
+    val_eval_samples_again, val_queries_again, test_eval_samples_again, test_queries_again = run_benchmark_module.split_queries_for_benchmark(
+        query_benchmark_args, eval_samples, queries_by_eval_sample_id
+    )
+
+    val_ids = get_eval_sample_ids(val_eval_samples)
+    test_ids = get_eval_sample_ids(test_eval_samples)
+    assert len(val_ids) == 6
+    assert len(test_ids) == 3
+    assert val_ids == get_eval_sample_ids(val_eval_samples_again)
+    assert test_ids == get_eval_sample_ids(test_eval_samples_again)
+    assert set(val_ids).isdisjoint(test_ids)
+    assert list(val_queries.keys()) == val_ids
+    assert list(test_queries.keys()) == test_ids
+    assert val_queries[val_ids[0]] == queries_by_eval_sample_id[val_ids[0]]
+    assert val_queries == val_queries_again
+    assert test_queries == test_queries_again
+
+
+def test_split_queries_rounds_the_counts_to_whole_numbers():
+    """
+    Input: 7 eval samples, 50 percent val and 30 percent test.
+    Output: the val and test eval samples.
+    What it does: checks 3.5 rounds to 4 (the nearest even number) and 2.1 rounds to 2.
+    """
+    eval_samples, queries_by_eval_sample_id = make_split_inputs(7)
+    query_benchmark_args = make_split_args(True, 50, 30)
+
+    val_eval_samples, val_queries, test_eval_samples, test_queries = run_benchmark_module.split_queries_for_benchmark(
+        query_benchmark_args, eval_samples, queries_by_eval_sample_id
+    )
+
+    assert len(val_eval_samples) == 4
+    assert len(test_eval_samples) == 2
+
+
+def test_split_queries_uses_all_eval_samples_for_both_when_split_is_off():
+    """
+    Input: 3 eval samples and query_split false, with percentages that would not be valid.
+    Output: the val and test eval samples and queries.
+    What it does: checks val and test are both all the eval samples and queries, in their order, and the percentages are
+    not read.
+    """
+    eval_samples, queries_by_eval_sample_id = make_split_inputs(3)
+    query_benchmark_args = make_split_args(False, 0, 500)
+
+    val_eval_samples, val_queries, test_eval_samples, test_queries = run_benchmark_module.split_queries_for_benchmark(
+        query_benchmark_args, eval_samples, queries_by_eval_sample_id
+    )
+
+    assert val_eval_samples == eval_samples
+    assert test_eval_samples == eval_samples
+    assert val_queries == queries_by_eval_sample_id
+    assert test_queries == queries_by_eval_sample_id
+
+
+@pytest.mark.parametrize("val_percentage, test_percentage, eval_sample_count, message", [
+    (0, 20, 10, "more than 0"),
+    (80, 0, 10, "more than 0"),
+    (-5, 20, 10, "more than 0"),
+    (80, 30, 10, "more than 100"),
+    (80, 20, 2, "at least 1"),
+    (10, 50, 4, "at least 1"),
+])
+def test_split_queries_raises_for_invalid_percentages(val_percentage, test_percentage, eval_sample_count, message):
+    """
+    Input: percentages that are not above 0, add up to more than 100, or give a count of 0 for the number of eval samples.
+    Output: ValueError.
+    What it does: checks the split raises and never returns an empty set or reuses an eval sample.
+    """
+    eval_samples, queries_by_eval_sample_id = make_split_inputs(eval_sample_count)
+    query_benchmark_args = make_split_args(True, val_percentage, test_percentage)
+
+    with pytest.raises(ValueError, match=message):
+        run_benchmark_module.split_queries_for_benchmark(query_benchmark_args, eval_samples, queries_by_eval_sample_id)

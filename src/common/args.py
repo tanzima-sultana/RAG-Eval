@@ -499,8 +499,10 @@ class QueryBenchmarkArgs:
 	query_types: list[str]
 	# True to split the queries into val and test, False to use all of them as both
 	query_split: bool
-	val_queries_size: int
-	test_queries_size: int
+	# Percentage of the eval questions for val (retrieval and retrieval evaluation), used only with query_split
+	val_queries_percentage: float
+	# Percentage of the eval questions for test (answer generation and answer evaluation), used only with query_split
+	test_queries_percentage: float
 
 
 def make_query_benchmark_args(parsed_args: argparse.Namespace) -> QueryBenchmarkArgs:
@@ -512,8 +514,8 @@ def make_query_benchmark_args(parsed_args: argparse.Namespace) -> QueryBenchmark
 	query_benchmark_args = QueryBenchmarkArgs(
 		query_types=parsed_args.query_types,
 		query_split=parsed_args.query_split == "true",
-		val_queries_size=parsed_args.val_queries_size,
-		test_queries_size=parsed_args.test_queries_size
+		val_queries_percentage=parsed_args.val_queries_percentage,
+		test_queries_percentage=parsed_args.test_queries_percentage
 	)
 	return query_benchmark_args
 
@@ -657,10 +659,10 @@ def parse_benchmark_config() -> argparse.Namespace:
 	# The config's true is read as the string "True", so the value is lowercased first
 	parser.add_argument("--query.query_split", dest="query_split", type=str.lower, required=True, choices=["true", "false"],
 		help="true to split the queries into val and test, false to use all of them as both")
-	parser.add_argument("--query.val_queries_size", dest="val_queries_size", type=int, required=True,
-		help="Used only with query_split true: queries for retrieval and retrieval evaluation")
-	parser.add_argument("--query.test_queries_size", dest="test_queries_size", type=int, required=True,
-		help="Used only with query_split true: queries for answer generation and answer evaluation")
+	parser.add_argument("--query.val_queries_percentage", dest="val_queries_percentage", type=float, required=True,
+		help="Used only with query_split true: percentage of the eval questions for retrieval and retrieval evaluation")
+	parser.add_argument("--query.test_queries_percentage", dest="test_queries_percentage", type=float, required=True,
+		help="Used only with query_split true: percentage of the eval questions for answer generation and answer evaluation")
 	parser.add_argument("--query_llm.model", dest="query_llm_model", type=str, required=True,
 		help="LiteLLM model that transforms the eval questions, e.g. ollama_chat/llama3.1:8b")
 	parser.add_argument("--query_llm.max_tokens", dest="query_llm_max_tokens", type=int, required=True,

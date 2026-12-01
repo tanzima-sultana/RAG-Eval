@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import time
 
 from common import constants
@@ -135,6 +136,80 @@ def load_queries(args, eval_samples: list) -> tuple[dict, str, QueryLLMArgs, Que
 	elapsed_time = time.time() - start_time
 	print("\nQuery transformation time : ", elapsed_time)
 	return queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args
+
+
+def split_queries_for_benchmark(
+	query_benchmark_args: QueryBenchmarkArgs,
+	eval_samples: list,
+	queries_by_eval_sample_id: dict
+) -> tuple[list, dict, list, dict]:
+	"""
+	Input: query_benchmark_args, the benchmark's query settings; eval_samples, the eval samples; queries_by_eval_sample_id,
+	from load_queries.
+	Output: (val_eval_samples, val_queries_by_eval_sample_id, test_eval_samples, test_queries_by_eval_sample_id). Val is
+	for retrieval and retrieval evaluation, test for answer generation and answer evaluation.
+	What it does: with query_split false, val and test are both all the eval samples and all their queries. With
+	query_split true, it splits the eval samples, so every query type of one question is on the same side: it raises
+	ValueError if a percentage is not above 0 or the two add up to more than 100, works out the val and test counts as
+	the rounded percentages of the eval samples, raises ValueError if either count is 0 or the two together are more
+	than the eval samples, shuffles a copy of the eval samples with TUNING_SPLIT_SEED, so every run gets the same
+	split, and takes the first val count as val and the next test count as test.
+	"""
+	print("\n\nQuery split")
+
+	if not query_benchmark_args.query_split:
+		print(f"No query split : val and test are all {len(eval_samples)} eval samples")
+		return eval_samples, queries_by_eval_sample_id, eval_samples, queries_by_eval_sample_id
+
+	# 1. Validate the percentages
+	val_percentage = query_benchmark_args.val_queries_percentage
+	test_percentage = query_benchmark_args.test_queries_percentage
+	if val_percentage <= 0 or test_percentage <= 0:
+		raise ValueError(
+			f"val_queries_percentage ({val_percentage}) and test_queries_percentage ({test_percentage}) must each be "
+			"more than 0."
+		)
+	if val_percentage + test_percentage > 100:
+		raise ValueError(
+			f"val_queries_percentage ({val_percentage}) plus test_queries_percentage ({test_percentage}) must not be "
+			"more than 100."
+		)
+
+	# 2. The val and test counts, the rounded percentages of the eval samples
+	eval_sample_count = len(eval_samples)
+	val_count = round(eval_sample_count * val_percentage / 100)
+	test_count = round(eval_sample_count * test_percentage / 100)
+	if val_count < 1 or test_count < 1:
+		raise ValueError(
+			f"{val_percentage} percent val and {test_percentage} percent test of {eval_sample_count} eval samples give "
+			f"{val_count} val and {test_count} test. Each must be at least 1."
+		)
+	if val_count + test_count > eval_sample_count:
+		raise ValueError(
+			f"The val count ({val_count}) plus the test count ({test_count}) must not be more than the number of eval "
+			f"samples ({eval_sample_count})."
+		)
+
+	# 3. Shuffle a copy of the eval samples with a fixed seed, then take val first and test next
+	shuffled_eval_samples = []
+	for eval_sample in eval_samples:
+		shuffled_eval_samples.append(eval_sample)
+	random_generator = random.Random(constants.TUNING_SPLIT_SEED)
+	random_generator.shuffle(shuffled_eval_samples)
+
+	val_eval_samples = shuffled_eval_samples[:val_count]
+	test_eval_samples = shuffled_eval_samples[val_count:val_count + test_count]
+
+	# 4. The queries of each side
+	val_queries_by_eval_sample_id = {}
+	for eval_sample in val_eval_samples:
+		val_queries_by_eval_sample_id[eval_sample.id] = queries_by_eval_sample_id[eval_sample.id]
+	test_queries_by_eval_sample_id = {}
+	for eval_sample in test_eval_samples:
+		test_queries_by_eval_sample_id[eval_sample.id] = queries_by_eval_sample_id[eval_sample.id]
+
+	print(f"Val eval samples : {len(val_eval_samples)}, test eval samples : {len(test_eval_samples)}")
+	return val_eval_samples, val_queries_by_eval_sample_id, test_eval_samples, test_queries_by_eval_sample_id
 
 
 def run_benchmark(
@@ -294,12 +369,17 @@ if __name__ == "__main__":
 	build_manifests, dataset_name = load_build_manifest_for_benchmark(args)
 	eval_samples = load_eval_samples_for_benchmark(args, dataset_name)
 	queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args = load_queries(args, eval_samples)
+	val_eval_samples, val_queries_by_eval_sample_id, test_eval_samples, test_queries_by_eval_sample_id = split_queries_for_benchmark(
+		query_benchmark_args,
+		eval_samples,
+		queries_by_eval_sample_id
+	)
 	best_setup_paths = run_benchmark(
 		args,
 		build_manifests,
 		dataset_name,
-		eval_samples,
-		queries_by_eval_sample_id,
+		val_eval_samples,
+		val_queries_by_eval_sample_id,
 		query_output_path,
 		query_llm_args,
 		query_benchmark_args

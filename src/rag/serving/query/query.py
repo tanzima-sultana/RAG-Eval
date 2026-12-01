@@ -1,5 +1,4 @@
 import os
-import random
 
 from common import constants
 from common import paths
@@ -214,45 +213,3 @@ class QueryTransformation:
 			multi_dont_know_count = 1
 		print(f"Multi-query I don't know : {multi_dont_know_count}")
 		return queries, query_hashes, query_paths
-
-	def split_queries(self, queries: list[Query]) -> tuple[list[Query], list[Query]]:
-		"""
-		Input: queries, one Query per eval question.
-		Output: (val_queries, test_queries). Val is for retrieval and retrieval evaluation, test for answer generation
-		and answer evaluation.
-		What it does: with query_split true, shuffles a copy of queries with TUNING_SPLIT_SEED, so every run gets the
-		same split, and takes the first val_queries_size as val and the next test_queries_size as test. With
-		query_split false, val and test are both all the queries. It reads the split settings from the query benchmark
-		args, so it raises ValueError if the layer was built without them.
-		"""
-		query_benchmark_args = self.query_benchmark_args
-		if query_benchmark_args is None:
-			raise ValueError("split_queries needs query_benchmark_args. Build QueryTransformation with them.")
-
-		if not query_benchmark_args.query_split:
-			print(f"No query split : val and test are all {len(queries)} queries")
-			return queries, queries
-
-		val_queries_size = query_benchmark_args.val_queries_size
-		test_queries_size = query_benchmark_args.test_queries_size
-		if val_queries_size < 1 or test_queries_size < 1:
-			raise ValueError(
-				f"val_queries_size ({val_queries_size}) and test_queries_size ({test_queries_size}) must each be "
-				"at least 1."
-			)
-		if val_queries_size + test_queries_size > len(queries):
-			raise ValueError(
-				f"val_queries_size ({val_queries_size}) plus test_queries_size ({test_queries_size}) must not be "
-				f"more than the number of queries ({len(queries)})."
-			)
-
-		shuffled_queries = []
-		for query in queries:
-			shuffled_queries.append(query)
-		random_generator = random.Random(constants.TUNING_SPLIT_SEED)
-		random_generator.shuffle(shuffled_queries)
-
-		val_queries = shuffled_queries[:val_queries_size]
-		test_queries = shuffled_queries[val_queries_size:val_queries_size + test_queries_size]
-		print(f"Val queries : {len(val_queries)}, test queries : {len(test_queries)}")
-		return val_queries, test_queries

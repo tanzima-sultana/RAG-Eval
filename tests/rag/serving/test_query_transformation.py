@@ -134,8 +134,8 @@ def make_query_benchmark_args(**overrides):
     field_values = {}
     field_values["query_types"] = list(ALL_QUERY_TYPES)
     field_values["query_split"] = True
-    field_values["val_queries_size"] = 1
-    field_values["test_queries_size"] = 1
+    field_values["val_queries_percentage"] = 50
+    field_values["test_queries_percentage"] = 50
     for field_name in overrides:
         field_values[field_name] = overrides[field_name]
     return QueryBenchmarkArgs(**field_values)
@@ -162,21 +162,6 @@ def list_query_files(query_output_path):
             query_file_names.append(file_name)
     return query_file_names
 
-
-def make_query(question_id):
-    """
-    Input: question_id.
-    Output: a Query with the given id.
-    What it does: builds one Query for the split tests.
-    """
-    return Query(
-        query_type=ORIGINAL_QUERY,
-        llm="ollama_chat",
-        llm_model="llama3.1:8b",
-        question_id=question_id,
-        original_question="What is X?",
-        transformed_query="What is X?",
-    )
 
 
 # ---------- __init__ and validate ----------
@@ -716,90 +701,3 @@ def test_save_query_then_load_query_gives_the_same_query_and_leaves_no_temporary
 
     assert load_query(query_path) == query
     assert os.listdir(str(tmp_path / "new_folder")) == ["abc.json"]
-
-
-# ---------- split_queries ----------
-
-
-def get_query_ids(queries):
-    """
-    Input: queries.
-    Output: their question ids, in order.
-    What it does: lists the ids, so two splits can be compared.
-    """
-    query_ids = []
-    for query in queries:
-        query_ids.append(query.question_id)
-    return query_ids
-
-
-def test_split_queries_gives_the_same_disjoint_val_and_test_every_run(fake_query_llm, tmp_path):
-    """
-    Input: 10 queries, 6 for val and 3 for test.
-    Output: the val and test queries, twice.
-    What it does: checks the sizes, that the split is the same every run and that val and test do not overlap.
-    """
-    queries = []
-    for query_number in range(10):
-        queries.append(make_query(f"q_{query_number}"))
-    query_args = make_query_args(query_type=ORIGINAL_QUERY)
-    query_benchmark_args = make_query_benchmark_args(val_queries_size=6, test_queries_size=3)
-
-    val_queries, test_queries = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
-    val_queries_again, test_queries_again = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
-
-    val_ids = get_query_ids(val_queries)
-    test_ids = get_query_ids(test_queries)
-    assert len(val_ids) == 6
-    assert len(test_ids) == 3
-    assert val_ids == get_query_ids(val_queries_again)
-    assert test_ids == get_query_ids(test_queries_again)
-    assert set(val_ids).isdisjoint(test_ids)
-
-
-def test_split_queries_uses_all_queries_for_both_when_split_is_off(fake_query_llm, tmp_path):
-    """
-    Input: 3 queries and query_split false, with sizes that would not fit.
-    Output: the val and test queries.
-    What it does: checks val and test are both all the queries, in their order, and the sizes are not used.
-    """
-    queries = [make_query("q_a"), make_query("q_b"), make_query("q_c")]
-    query_args = make_query_args(query_type=ORIGINAL_QUERY)
-    query_benchmark_args = make_query_benchmark_args(query_split=False, val_queries_size=50, test_queries_size=50)
-
-    val_queries, test_queries = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
-
-    assert get_query_ids(val_queries) == ["q_a", "q_b", "q_c"]
-    assert get_query_ids(test_queries) == ["q_a", "q_b", "q_c"]
-
-
-@pytest.mark.parametrize("val_queries_size, test_queries_size, message", [
-    (0, 1, "at least 1"),
-    (1, 0, "at least 1"),
-    (2, 2, "must not be more than"),
-])
-def test_split_queries_raises_for_invalid_sizes(fake_query_llm, tmp_path, val_queries_size, test_queries_size, message):
-    """
-    Input: 3 queries and a val or test size that is below 1 or does not fit.
-    Output: ValueError.
-    What it does: checks the split never returns an empty set or reuses a query.
-    """
-    queries = [make_query("q_a"), make_query("q_b"), make_query("q_c")]
-    query_args = make_query_args(query_type=ORIGINAL_QUERY)
-    query_benchmark_args = make_query_benchmark_args(val_queries_size=val_queries_size, test_queries_size=test_queries_size)
-
-    with pytest.raises(ValueError, match=message):
-        QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
-
-
-def test_split_queries_raises_when_the_layer_has_no_query_benchmark_args(fake_query_llm, tmp_path):
-    """
-    Input: a QueryTransformation built without query benchmark args, as the API builds it, and 3 queries.
-    Output: ValueError.
-    What it does: checks the layer works without the benchmark args, and only split_queries asks for them.
-    """
-    queries = [make_query("q_a"), make_query("q_b"), make_query("q_c")]
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_output_path(tmp_path))
-
-    with pytest.raises(ValueError, match="needs query_benchmark_args"):
-        query_transformation.split_queries(queries)
