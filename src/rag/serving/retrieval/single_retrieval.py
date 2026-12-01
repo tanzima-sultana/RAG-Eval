@@ -1,48 +1,32 @@
-from langchain_classic.retrievers.ensemble import unique_by_key
+from langchain_classic.retrievers import EnsembleRetriever
 from langchain_core.documents import Document as LangchainDocument
 from langchain_core.retrievers import BaseRetriever
 
-from schema.retrieved import Retrieved
-from schema.setup import Setup
+from schema.chunk import Chunk
+from schema.index import Bm25Index
 
 
-def invoke_retriever(retriever: BaseRetriever, query_texts: list[str], top_k: int) -> list[LangchainDocument]:
+def make_hybrid_retriever(dense_vector_store, bm25_index: Bm25Index, top_k: int) -> BaseRetriever:
 	"""
-	Input: retriever, the LangChain retriever of one setup; query_texts, the texts to search with, one for original,
-	rewritten and hyde, one per phrasing for multi, none for a HyDE I don't know; top_k, the chunks to keep.
-	Output: the found LangChain Documents, best first, at most top_k.
-	What it does: invokes the retriever with each text, joins the results in order and keeps each chunk the first time
-	it appears, by its chunk id, with LangChain's unique_by_key (the one EnsembleRetriever uses), then keeps the first
-	top_k. The chunk id is used, not the whole Document, since a FAISS and a BM25 copy of one chunk differ in their id.
+	Input: dense_vector_store, the LangChain vector store of the FAISS or Qdrant index; bm25_index, the BM25 index;
+	top_k, the chunks each of the two retrievers returns.
+	Output: a LangChain EnsembleRetriever of the dense and the BM25 retriever.
+	What it does: makes the dense retriever and a copy of the BM25 retriever with their own k, so the shared BM25 index
+	is not changed, and joins them with reciprocal rank fusion at LangChain's defaults, one chunk kept once by chunk id.
 	"""
-	documents = []
-	for query_text in query_texts:
-		documents.extend(retriever.invoke(query_text))
-
-	unique_documents = list(unique_by_key(documents, key=lambda document: document.metadata["chunk_id"]))
-	return unique_documents[:top_k]
+	dense_retriever = dense_vector_store.as_retriever(search_type="similarity", search_kwargs={"k": top_k})
+	bm25_retriever = bm25_index.retriever.model_copy(update={"k": top_k})
+	hybrid_retriever = EnsembleRetriever(retrievers=[dense_retriever, bm25_retriever], id_key="chunk_id")
+	return hybrid_retriever
 
 
-def make_retrieved(query_id: str, setup: Setup, top_k: int, rerank_top_k: int, documents: list[LangchainDocument]) -> Retrieved:
+def documents_to_chunks(documents: list[LangchainDocument], chunks: dict[str, Chunk]) -> list[Chunk]:
 	"""
-	Input: query_id, the id of the query; setup, the setup that found the Documents; top_k; rerank_top_k, 0 when not
-	reranked; documents, the found LangChain Documents, best first.
-	Output: the Retrieved of the query and setup.
-	What it does: takes each Document's chunk id from its metadata, and the document id as the part of the chunk id
-	before the last "_".
+	Input: documents, the found LangChain Documents, best first; chunks, a dict of chunk_id to Chunk of the build setup.
+	Output: the Chunk of each Document, in the same order.
+	What it does: looks up each Document's chunk id in chunks.
 	"""
-	chunk_ids = []
-	doc_ids = []
+	found_chunks = []
 	for document in documents:
-		chunk_id = document.metadata["chunk_id"]
-		chunk_ids.append(chunk_id)
-		doc_ids.append(chunk_id.rsplit("_", 1)[0])
-
-	return Retrieved(
-		id=query_id,
-		setup=setup,
-		top_k=top_k,
-		rerank_top_k=rerank_top_k,
-		chunk_ids=chunk_ids,
-		doc_ids=doc_ids
-	)
+		found_chunks.append(chunks[document.metadata["chunk_id"]])
+	return found_chunks

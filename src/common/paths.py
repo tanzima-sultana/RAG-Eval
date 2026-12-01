@@ -12,6 +12,7 @@ from common.args import FaissIVFArgs
 from common.args import EvalDatasetArgs
 from common.args import OllamaArgs
 from common.args import QueryArgs
+from common.args import RetrievalArgs
 from common.constants import FAISS_FLATIP_INDEX
 from common.constants import FAISS_IVF_INDEX
 from common.constants import FAISS_HNSW_INDEX
@@ -340,3 +341,34 @@ def get_query_file_path(query_path: str, query_hash: str) -> str:
 	What it does: builds the file one query is saved to.
 	"""
 	return os.path.join(query_path, f"{query_hash}.json")
+
+
+# ------ Retrieval
+def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_hash: str) -> str:
+	"""
+	Input: build_hash, the hash of the build setup searched; retrieval_args, the retrieval settings; query_hash, the
+	hash of the query searched with.
+	Output: the first 12 hex characters of the SHA-256 of these.
+	What it does: hashes the build hash, the query hash, reranking, top_k and, only with reranking, rerank_top_k and the
+	cross-encoder model, as JSON with sorted keys.
+	"""
+	hashed_args = {}
+	hashed_args["build_hash"] = build_hash
+	hashed_args["query_hash"] = query_hash
+	hashed_args["reranking"] = retrieval_args.reranking
+	hashed_args["top_k"] = retrieval_args.top_k
+	if retrieval_args.reranking:
+		hashed_args["rerank_top_k"] = retrieval_args.rerank_top_k
+		hashed_args["cross_encoder_model"] = retrieval_args.cross_encoder_model
+
+	hashed_args_json = json.dumps(hashed_args, sort_keys=True)
+	return hashlib.sha256(hashed_args_json.encode("utf-8")).hexdigest()[:12]
+
+
+def get_retrieved_file_path(retrieved_path: str, retrieved_hash: str) -> str:
+	"""
+	Input: retrieved_path, the folder of the saved retrieved results; retrieved_hash, from get_retrieved_hash.
+	Output: {retrieved_path}/{retrieved_hash}.json
+	What it does: builds the file one retrieved result is saved to.
+	"""
+	return os.path.join(retrieved_path, f"{retrieved_hash}.json")
