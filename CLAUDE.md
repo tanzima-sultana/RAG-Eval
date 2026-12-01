@@ -88,7 +88,7 @@ src/
                 answer_eval.py
                 analysis.py
                 llm.py
-                setup.py                        # one setup: chunk type, index type, query type, retrieval type, reranking
+                setup.py                    
 
         llm_provider/
                 validate.py
@@ -117,21 +117,21 @@ src/
                         answer.py
                         pipeline.py               
 
-        evaluation/                       # computes scores
-                eval_dataset.py                 # the saved questions the benchmark is scored against
-                retrieval_evaluation.py         # benchmark only: needs ground truth
-                answer_evaluation.py            # benchmark: all metrics; api monitoring: reference-free metrics only
+        evaluation/                       
+                eval_dataset.py                
+                retrieval_evaluation.py         
+                answer_evaluation.py            
 
-        analysis/                         # reads saved scores, writes conclusions
+        analysis/                         
                 summary.py
                 comparison.py
                 diagnosis.py
                 report.py
                 analysis.py
 
-        api/                              # live serving, one best setup
-                app.py                          # FastAPI: startup builds the pipeline; POST /ask, POST /feedback
-                schema.py                       # AskRequest, AskResponse, FeedbackRequest
-                call_log.py                     # saves each call: id, question, chunks, answer, latency, cost, time
-                feedback.py                     # saves thumbs up/down for a call id
-                monitoring.py                   # batch job: reads the call log, runs reference-free answer eval, writes a report
+        api/                             
+                app.py                       
+                schema.py                      
+                call_log.py                   
+                feedback.py                    
+                monitoring.py                 

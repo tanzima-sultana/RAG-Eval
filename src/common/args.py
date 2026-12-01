@@ -271,6 +271,24 @@ def parse_vectordb_args(parser: argparse.ArgumentParser) -> None:
 
 
 @dataclasses.dataclass
+class FaissArgs:
+	# What serving needs to load one saved FAISS index
+	# faiss_flatip, faiss_ivf or faiss_hnsw
+	faiss_type: str
+	# The folder the build saved the FAISS index in
+	index_path: str
+
+
+@dataclasses.dataclass
+class VectorDbArgs:
+	# What serving needs to load one saved vector DB collection
+	# The Qdrant collection the build filled
+	collection_name: str
+	# The Qdrant server
+	qdrant_url: str
+
+
+@dataclasses.dataclass
 class OllamaArgs:
 	ollama_api_base: str
 	ollama_context_length: int
@@ -556,6 +574,25 @@ def make_retrieval_benchmark_args(parsed_args: argparse.Namespace) -> RetrievalB
 	return retrieval_benchmark_args
 
 
+@dataclasses.dataclass
+class SetupBenchmarkArgs:
+	# The setup settings only the benchmark uses. The API does not need them
+	# The number of top setups the benchmark keeps and saves
+	n_top_setups: int
+
+
+def make_setup_benchmark_args(parsed_args: argparse.Namespace) -> SetupBenchmarkArgs:
+	"""
+	Input: parsed_args, the argparse.Namespace returned by parse_benchmark_config().
+	Output: a SetupBenchmarkArgs holding the benchmark's setup settings.
+	What it does: copies n_top_setups from the setup block of the config.
+	"""
+	setup_benchmark_args = SetupBenchmarkArgs(
+		n_top_setups=parsed_args.n_top_setups
+	)
+	return setup_benchmark_args
+
+
 def make_manifest_chunking_args(chunk_entry, embedding_model: str) -> ChunkingArgs:
 	"""
 	Input: chunk_entry, one ChunkEntry of the build manifest; embedding_model, the manifest's embedding model.
@@ -641,6 +678,8 @@ def parse_benchmark_config() -> argparse.Namespace:
 		help="Chunks kept after the cross-encoder reranks the top_k chunks")
 	parser.add_argument("--retrieval.cross_encoder_model", dest="cross_encoder_model", type=str, required=True,
 		help="Cross-encoder that reranks, used only with reranking")
+	parser.add_argument("--setup.n_top_setups", dest="n_top_setups", type=int, required=True,
+		help="Number of top setups the benchmark keeps and saves")
 	parsed_args = parser.parse_args(config_arguments + override_arguments)
 	return parsed_args
 

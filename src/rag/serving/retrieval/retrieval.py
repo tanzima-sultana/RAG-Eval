@@ -19,9 +19,9 @@ from schema.retrieved import Retrieved
 
 
 class Retrieval:
-	def __init__(self, retrieval_args: RetrievalArgs, retrieved_path: str, retrieval_benchmark_args: RetrievalBenchmarkArgs | None = None):
+	def __init__(self, retrieval_args: RetrievalArgs, retrieved_output_path: str, retrieval_benchmark_args: RetrievalBenchmarkArgs | None = None):
 		"""
-		Input: retrieval_args, the retrieval settings of one reranking value; retrieved_path, the one folder every
+		Input: retrieval_args, the retrieval settings of one reranking value; retrieved_output_path, the one folder every
 		retrieved result is saved in; retrieval_benchmark_args, the benchmark's retrieval settings, None when the layer
 		is not run by the benchmark, as in the API.
 		Output: nothing.
@@ -29,14 +29,14 @@ class Retrieval:
 		once, only with reranking, so every query reuses it.
 		"""
 		self.retrieval_args = retrieval_args
-		self.retrieved_path = retrieved_path
+		self.retrieved_output_path = retrieved_output_path
 		self.retrieval_benchmark_args = retrieval_benchmark_args
 
 		# 1. Validate the settings before anything is built
 		self.validate()
 
 		# 2. The folder the retrieved results are saved in
-		os.makedirs(retrieved_path, exist_ok=True)
+		os.makedirs(retrieved_output_path, exist_ok=True)
 
 		# 3. The cross-encoder reranker, only with reranking
 		self.reranker = None
@@ -98,10 +98,10 @@ class Retrieval:
 
 		# 2. Load the saved result
 		retrieved_hash = paths.get_retrieved_hash(build_hash, self.retrieval_args, query_hash)
-		retrieved_file_path = paths.get_retrieved_file_path(self.retrieved_path, retrieved_hash)
-		retrieved = load_retrieved(retrieved_file_path)
+		retrieved_path = paths.get_retrieved_file_path(self.retrieved_output_path, retrieved_hash)
+		retrieved = load_retrieved(retrieved_path)
 		if retrieved is not None:
-			return retrieved, retrieved_hash, retrieved_file_path
+			return retrieved, retrieved_hash, retrieved_path
 
 		# 3. Search the hybrid retriever and keep the first top_k chunks
 		top_k = self.retrieval_args.top_k
@@ -124,5 +124,5 @@ class Retrieval:
 			rerank_top_k=rerank_top_k,
 			chunks=documents_to_chunks(documents, chunks)
 		)
-		save_retrieved(retrieved_file_path, retrieved)
-		return retrieved, retrieved_hash, retrieved_file_path
+		save_retrieved(retrieved_path, retrieved)
+		return retrieved, retrieved_hash, retrieved_path

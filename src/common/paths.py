@@ -334,13 +334,13 @@ def get_query_hash(query_args: QueryArgs, query_text: str) -> str:
 	return hashlib.sha256(hashed_args_json.encode("utf-8")).hexdigest()[:12]
 
 
-def get_query_file_path(query_path: str, query_hash: str) -> str:
+def get_query_file_path(query_output_path: str, query_hash: str) -> str:
 	"""
-	Input: query_path, the folder of the saved queries; query_hash, from get_query_hash.
-	Output: {query_path}/{query_hash}.json
+	Input: query_output_path, the folder of the saved queries; query_hash, from get_query_hash.
+	Output: {query_output_path}/{query_hash}.json
 	What it does: builds the file one query is saved to.
 	"""
-	return os.path.join(query_path, f"{query_hash}.json")
+	return os.path.join(query_output_path, f"{query_hash}.json")
 
 
 # ------ Retrieval
@@ -365,10 +365,55 @@ def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_has
 	return hashlib.sha256(hashed_args_json.encode("utf-8")).hexdigest()[:12]
 
 
-def get_retrieved_file_path(retrieved_path: str, retrieved_hash: str) -> str:
+def get_retrieved_file_path(retrieved_output_path: str, retrieved_hash: str) -> str:
 	"""
-	Input: retrieved_path, the folder of the saved retrieved results; retrieved_hash, from get_retrieved_hash.
-	Output: {retrieved_path}/{retrieved_hash}.json
+	Input: retrieved_output_path, the folder of the saved retrieved results; retrieved_hash, from get_retrieved_hash.
+	Output: {retrieved_output_path}/{retrieved_hash}.json
 	What it does: builds the file one retrieved result is saved to.
 	"""
-	return os.path.join(retrieved_path, f"{retrieved_hash}.json")
+	return os.path.join(retrieved_output_path, f"{retrieved_hash}.json")
+
+
+# ------ Setup
+def get_setup_hash(build_hash: str, query_args: QueryArgs, retrieval_args: RetrievalArgs) -> str:
+	"""
+	Input: build_hash, the hash of the build setup searched; query_args, the settings of the query type; retrieval_args,
+	the retrieval settings.
+	Output: the first 12 hex characters of the SHA-256 of these.
+	What it does: hashes the build hash, the query type, the query LLM's model, max_tokens and Ollama context length,
+	n_multi_qus, reranking, top_k and, only with reranking, rerank_top_k and the cross-encoder model, as JSON with
+	sorted keys. The query text is left out, so every query of one setup has the same setup hash.
+	"""
+	hashed_args = {}
+	hashed_args["build_hash"] = build_hash
+	hashed_args["query_type"] = query_args.query_type
+	hashed_args["query_llm_model"] = query_args.query_llm_args.llm_model
+	hashed_args["query_llm_max_tokens"] = query_args.query_llm_args.max_tokens
+	hashed_args["n_multi_qus"] = query_args.n_multi_qus
+	hashed_args["ollama_context_length"] = query_args.query_llm_args.ollama_context_length
+	hashed_args["reranking"] = retrieval_args.reranking
+	hashed_args["top_k"] = retrieval_args.top_k
+	if retrieval_args.reranking:
+		hashed_args["rerank_top_k"] = retrieval_args.rerank_top_k
+		hashed_args["cross_encoder_model"] = retrieval_args.cross_encoder_model
+
+	hashed_args_json = json.dumps(hashed_args, sort_keys=True)
+	return hashlib.sha256(hashed_args_json.encode("utf-8")).hexdigest()[:12]
+
+
+def get_setup_path(output_path: str, dataset_name: str) -> str:
+	"""
+	Input: output_path, the root output folder; dataset_name.
+	Output: {output_path}/{dataset_name}/setup
+	What it does: builds the folder that holds the top setups of one dataset.
+	"""
+	return os.path.join(get_output_path(output_path, dataset_name), "setup")
+
+
+def get_setup_file_path(setup_path: str, setup_hash: str) -> str:
+	"""
+	Input: setup_path, the folder of the saved setups; setup_hash, from get_setup_hash.
+	Output: {setup_path}/{setup_hash}.json
+	What it does: builds the file one top setup is saved to.
+	"""
+	return os.path.join(setup_path, f"{setup_hash}.json")

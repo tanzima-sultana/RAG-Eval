@@ -19,26 +19,26 @@ from schema.query import Query
 
 
 class QueryTransformation:
-	def __init__(self, query_args: QueryArgs, query_path: str, query_benchmark_args: QueryBenchmarkArgs | None = None):
+	def __init__(self, query_args: QueryArgs, query_output_path: str, query_benchmark_args: QueryBenchmarkArgs | None = None):
 		"""
-		Input: query_args, the query settings, holding one query type and the query LLM settings; query_path, the one
+		Input: query_args, the query settings, holding one query type and the query LLM settings; query_output_path, the one
 		folder every query is saved in, used as given; query_benchmark_args, the benchmark's query settings, used only
 		by split_queries, None when the layer is not run by the benchmark, as in the API.
 		Output: nothing.
 		What it does: stores them, validates the settings, creates the folder, then builds the query LLM once, so
 		every question reuses it. Original needs no LLM, so the query LLM is built only for rewritten, multi and hyde,
-		otherwise it is None. The query LLM gets a LangChain SQLite LLM cache in query_path, so each of its replies is
+		otherwise it is None. The query LLM gets a LangChain SQLite LLM cache in query_output_path, so each of its replies is
 		made once and read back on later runs, which is also what makes multi repeat.
 		"""
 		self.query_args = query_args
-		self.query_path = query_path
+		self.query_output_path = query_output_path
 		self.query_benchmark_args = query_benchmark_args
 
 		# 1. Validate the settings before anything is built
 		self.validate()
 
 		# 2. The folder the queries are saved in
-		os.makedirs(query_path, exist_ok=True)
+		os.makedirs(query_output_path, exist_ok=True)
 
 		# 3. The query LLM, only for the query types that need it. LLMProvider validates it, so a paid model needs
 		# ALLOW_PAID_API=1
@@ -55,14 +55,14 @@ class QueryTransformation:
 			)
 			self.query_llm_provider = LLMProvider(llm_args, ollama_args)
 
-			# 4. The LLM cache of the query LLM only, in query_path. LangChain's key leaves out max_tokens, the Ollama
+			# 4. The LLM cache of the query LLM only, in query_output_path. LangChain's key leaves out max_tokens, the Ollama
 			# context length and the Ollama URL, so they are added to it
 			settings_key = (
 				f"|max_tokens={query_args.query_llm_args.max_tokens}"
 				f"|num_ctx={query_args.query_llm_args.ollama_context_length}"
 				f"|api_base={query_args.query_llm_args.ollama_api_base}"
 			)
-			self.query_llm_provider.chat_model.cache = QueryLLMCache(os.path.join(query_path, ".langchain.db"), settings_key)
+			self.query_llm_provider.chat_model.cache = QueryLLMCache(os.path.join(query_output_path, ".langchain.db"), settings_key)
 
 	def validate(self) -> None:
 		"""
@@ -144,13 +144,13 @@ class QueryTransformation:
 		without an LLM and saves it.
 		"""
 		query_hash = paths.get_query_hash(self.query_args, question)
-		query_file_path = paths.get_query_file_path(self.query_path, query_hash)
+		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_file_path)
+		query = load_query(query_path)
 		if query is None:
 			query = make_original_query(self.query_args, question_id, question)
-			save_query(query_file_path, query)
-		return [query], [query_hash], [query_file_path]
+			save_query(query_path, query)
+		return [query], [query_hash], [query_path]
 
 	def query_rewritten(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
 		"""
@@ -160,13 +160,13 @@ class QueryTransformation:
 		query LLM to rewrite the question and saves the query.
 		"""
 		query_hash = paths.get_query_hash(self.query_args, question)
-		query_file_path = paths.get_query_file_path(self.query_path, query_hash)
+		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_file_path)
+		query = load_query(query_path)
 		if query is None:
 			query = make_rewritten_query(self.query_args, question_id, question, self.query_llm_provider)
-			save_query(query_file_path, query)
-		return [query], [query_hash], [query_file_path]
+			save_query(query_path, query)
+		return [query], [query_hash], [query_path]
 
 	def query_hyde(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
 		"""
@@ -176,18 +176,18 @@ class QueryTransformation:
 		query LLM for a hypothetical answer and saves the query. Prints 1 if the LLM refused, otherwise 0.
 		"""
 		query_hash = paths.get_query_hash(self.query_args, question)
-		query_file_path = paths.get_query_file_path(self.query_path, query_hash)
+		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_file_path)
+		query = load_query(query_path)
 		if query is None:
 			query = make_hyde_query(self.query_args, question_id, question, self.query_llm_provider)
-			save_query(query_file_path, query)
+			save_query(query_path, query)
 
 		hyde_dont_know_count = 0
 		if query.transformed_query == constants.I_DONT_KNOW:
 			hyde_dont_know_count = 1
 		print(f"HyDE I don't know : {hyde_dont_know_count}")
-		return [query], [query_hash], [query_file_path]
+		return [query], [query_hash], [query_path]
 
 	def query_multi(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
 		"""
@@ -201,19 +201,19 @@ class QueryTransformation:
 		queries = make_multi_queries(self.query_args, question_id, question, self.query_llm_provider)
 
 		query_hashes = []
-		query_file_paths = []
+		query_paths = []
 		for query in queries:
 			query_hash = paths.get_query_hash(self.query_args, query.transformed_query)
-			query_file_path = paths.get_query_file_path(self.query_path, query_hash)
-			save_query(query_file_path, query)
+			query_path = paths.get_query_file_path(self.query_output_path, query_hash)
+			save_query(query_path, query)
 			query_hashes.append(query_hash)
-			query_file_paths.append(query_file_path)
+			query_paths.append(query_path)
 
 		multi_dont_know_count = 0
 		if len(queries) == 0:
 			multi_dont_know_count = 1
 		print(f"Multi-query I don't know : {multi_dont_know_count}")
-		return queries, query_hashes, query_file_paths
+		return queries, query_hashes, query_paths
 
 	def split_queries(self, queries: list[Query]) -> tuple[list[Query], list[Query]]:
 		"""

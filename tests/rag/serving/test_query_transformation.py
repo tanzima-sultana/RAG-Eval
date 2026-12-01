@@ -141,7 +141,7 @@ def make_query_benchmark_args(**overrides):
     return QueryBenchmarkArgs(**field_values)
 
 
-def make_query_path(tmp_path):
+def make_query_output_path(tmp_path):
     """
     Input: tmp_path, the test's folder.
     Output: the folder the queries are saved in.
@@ -150,14 +150,14 @@ def make_query_path(tmp_path):
     return str(tmp_path / "queries")
 
 
-def list_query_files(query_path):
+def list_query_files(query_output_path):
     """
-    Input: query_path, the queries folder.
+    Input: query_output_path, the queries folder.
     Output: the names of the saved query files in it, without the LLM cache file.
     What it does: lists the .json files, so the count of saved queries can be checked.
     """
     query_file_names = []
-    for file_name in os.listdir(query_path):
+    for file_name in os.listdir(query_output_path):
         if file_name.endswith(".json"):
             query_file_names.append(file_name)
     return query_file_names
@@ -194,7 +194,7 @@ def test_constructor_raises_for_invalid_setting_before_building_an_llm(fake_quer
     What it does: checks the constructor validates the settings, names the invalid one and builds no LLM.
     """
     with pytest.raises(ValueError, match=message):
-        QueryTransformation(make_query_args(**overrides), make_query_path(tmp_path))
+        QueryTransformation(make_query_args(**overrides), make_query_output_path(tmp_path))
 
     assert fake_query_llm.built_models == []
 
@@ -205,7 +205,7 @@ def test_constructor_builds_no_llm_for_original(fake_query_llm, tmp_path):
     Output: the built models and the query transformation.
     What it does: checks original is accepted and no query LLM is built.
     """
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_output_path(tmp_path))
 
     assert fake_query_llm.built_models == []
     assert query_transformation.query_llm_provider is None
@@ -218,7 +218,7 @@ def test_constructor_builds_the_llm_once_for_a_type_that_needs_it(fake_query_llm
     Output: the built models.
     What it does: checks the query LLM is built once, with the configured model.
     """
-    QueryTransformation(make_query_args(query_type=query_type), make_query_path(tmp_path))
+    QueryTransformation(make_query_args(query_type=query_type), make_query_output_path(tmp_path))
 
     assert fake_query_llm.built_models == ["ollama_chat/llama3.1:8b"]
 
@@ -229,12 +229,12 @@ def test_constructor_creates_the_query_folder(fake_query_llm, tmp_path):
     Output: whether the folder exists.
     What it does: checks the constructor creates the folder the queries are saved in.
     """
-    query_path = make_query_path(tmp_path)
-    assert not os.path.exists(query_path)
+    query_output_path = make_query_output_path(tmp_path)
+    assert not os.path.exists(query_output_path)
 
-    QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_path)
+    QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_output_path)
 
-    assert os.path.isdir(query_path)
+    assert os.path.isdir(query_output_path)
 
 
 def test_constructor_attaches_the_llm_cache_to_the_query_llm(fake_query_llm, tmp_path):
@@ -244,15 +244,15 @@ def test_constructor_attaches_the_llm_cache_to_the_query_llm(fake_query_llm, tmp
     What it does: checks the folder is created and a QueryLLMCache in it, keyed with the settings LangChain leaves out,
     is attached to the query LLM.
     """
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
 
-    query_transformation = QueryTransformation(make_query_args(query_type=REWRITTEN_QUERY), query_path)
+    query_transformation = QueryTransformation(make_query_args(query_type=REWRITTEN_QUERY), query_output_path)
 
     cache = query_transformation.query_llm_provider.chat_model.cache
     assert isinstance(cache, QueryLLMCache)
-    assert cache.database_path == os.path.join(query_path, ".langchain.db")
+    assert cache.database_path == os.path.join(query_output_path, ".langchain.db")
     assert cache.settings_key == "|max_tokens=100|num_ctx=32768|api_base=http://ollama-test:11434"
-    assert os.path.isdir(query_path)
+    assert os.path.isdir(query_output_path)
 
 
 def test_constructor_attaches_no_cache_for_original(fake_query_llm, tmp_path):
@@ -261,12 +261,12 @@ def test_constructor_attaches_no_cache_for_original(fake_query_llm, tmp_path):
     Output: the query LLM and the cache file.
     What it does: checks there is no query LLM to cache and no cache file is made.
     """
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
 
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_path)
+    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_output_path)
 
     assert query_transformation.query_llm_provider is None
-    assert not os.path.exists(os.path.join(query_path, ".langchain.db"))
+    assert not os.path.exists(os.path.join(query_output_path, ".langchain.db"))
 
 
 # ---------- QueryLLMCache ----------
@@ -374,12 +374,12 @@ def test_query_raises_for_an_empty_id_or_question(fake_query_llm, tmp_path, ques
     Output: ValueError.
     What it does: checks the input is validated before anything is made or saved.
     """
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_output_path(tmp_path))
 
     with pytest.raises(ValueError, match=message):
         query_transformation.query(question_id, question)
 
-    assert os.listdir(make_query_path(tmp_path)) == []
+    assert os.listdir(make_query_output_path(tmp_path)) == []
 
 
 # ---------- query: original ----------
@@ -392,17 +392,17 @@ def test_query_original_keeps_the_question_and_calls_no_llm(fake_query_llm, tmp_
     What it does: checks the query holds the original question, has no transformed question and no hypothetical
     answer, carries the configured LLM, is saved at the returned path and no LLM was called.
     """
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
     query_args = make_query_args(query_type=ORIGINAL_QUERY)
 
-    queries, query_hashes, query_file_paths = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
+    queries, query_hashes, query_paths = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
 
     assert len(queries) == 1
     assert len(query_hashes) == 1
-    assert len(query_file_paths) == 1
+    assert len(query_paths) == 1
     query = queries[0]
     query_hash = query_hashes[0]
-    query_file_path = query_file_paths[0]
+    query_path = query_paths[0]
     assert query.query_type == ORIGINAL_QUERY
     assert query.llm == "ollama_chat"
     assert query.llm_model == "llama3.1:8b"
@@ -410,8 +410,8 @@ def test_query_original_keeps_the_question_and_calls_no_llm(fake_query_llm, tmp_
     assert query.original_question == "What is X?"
     assert query.transformed_query == "What is X?"
     assert query_hash == paths.get_query_hash(query_args, "What is X?")
-    assert query_file_path == paths.get_query_file_path(query_path, query_hash)
-    assert os.path.exists(query_file_path)
+    assert query_path == paths.get_query_file_path(query_output_path, query_hash)
+    assert os.path.exists(query_path)
     assert fake_query_llm.reply_types == []
 
 
@@ -426,21 +426,21 @@ def test_query_rewritten_strips_the_rewrite_and_saves_it(fake_query_llm, tmp_pat
     no hypothetical answer and the query is saved at the returned path.
     """
     fake_query_llm.replies["What is X?"] = {"rewrite": "  What does X mean?  "}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
     query_args = make_query_args(query_type=REWRITTEN_QUERY)
 
-    queries, query_hashes, query_file_paths = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
+    queries, query_hashes, query_paths = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
 
     assert len(queries) == 1
     query = queries[0]
     query_hash = query_hashes[0]
-    query_file_path = query_file_paths[0]
+    query_path = query_paths[0]
     assert query.query_type == REWRITTEN_QUERY
     assert query.question_id == "eval_qna_0"
     assert query.original_question == "What is X?"
     assert query.transformed_query == "What does X mean?"
-    assert query_file_path == paths.get_query_file_path(query_path, query_hash)
-    assert os.path.exists(query_file_path)
+    assert query_path == paths.get_query_file_path(query_output_path, query_hash)
+    assert os.path.exists(query_path)
     assert fake_query_llm.reply_types == ["rewrite"]
 
 
@@ -452,11 +452,11 @@ def test_query_rewritten_loads_the_saved_query_without_calling_the_llm(fake_quer
     called only once.
     """
     fake_query_llm.replies["What is X?"] = {"rewrite": "What does X mean?"}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
     query_args = make_query_args(query_type=REWRITTEN_QUERY)
 
-    first_result = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
-    second_result = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
+    first_result = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
+    second_result = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
 
     assert second_result == first_result
     assert fake_query_llm.reply_types == ["rewrite"]
@@ -469,16 +469,16 @@ def test_query_rewritten_makes_a_new_query_when_a_setting_changes(fake_query_llm
     What it does: checks a changed setting gives a new hash and a new file, and the LLM is called again.
     """
     fake_query_llm.replies["What is X?"] = {"rewrite": "What does X mean?"}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
     query_args = make_query_args(query_type=REWRITTEN_QUERY)
     changed_query_args = make_query_args(query_type=REWRITTEN_QUERY, query_llm_args=make_query_llm_args(max_tokens=200))
 
-    _, first_hashes, _ = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
-    _, second_hashes, _ = QueryTransformation(changed_query_args, query_path).query("eval_qna_0", "What is X?")
+    _, first_hashes, _ = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
+    _, second_hashes, _ = QueryTransformation(changed_query_args, query_output_path).query("eval_qna_0", "What is X?")
 
     assert first_hashes != second_hashes
     assert fake_query_llm.reply_types == ["rewrite", "rewrite"]
-    assert len(list_query_files(query_path)) == 2
+    assert len(list_query_files(query_output_path)) == 2
 
 
 # ---------- query: hyde ----------
@@ -492,17 +492,17 @@ def test_query_hyde_keeps_the_passage_as_the_transformed_query(fake_query_llm, t
     question is kept and 0 refusals are printed.
     """
     fake_query_llm.replies["What is X?"] = {"hyde": "X is a thing. It does stuff."}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
 
-    queries, query_hashes, query_file_paths = QueryTransformation(make_query_args(query_type=HYDE_QUERY), query_path).query("eval_qna_0", "What is X?")
+    queries, query_hashes, query_paths = QueryTransformation(make_query_args(query_type=HYDE_QUERY), query_output_path).query("eval_qna_0", "What is X?")
 
     assert len(queries) == 1
     query = queries[0]
-    query_file_path = query_file_paths[0]
+    query_path = query_paths[0]
     assert query.query_type == HYDE_QUERY
     assert query.original_question == "What is X?"
     assert query.transformed_query == "X is a thing. It does stuff."
-    assert os.path.exists(query_file_path)
+    assert os.path.exists(query_path)
     assert "HyDE I don't know : 0" in capsys.readouterr().out
 
 
@@ -519,7 +519,7 @@ def test_query_hyde_stores_a_refusal_as_i_dont_know(fake_query_llm, tmp_path, ca
     """
     fake_query_llm.replies["What is X?"] = {"hyde": hyde_reply}
 
-    queries, _, _ = QueryTransformation(make_query_args(query_type=HYDE_QUERY), make_query_path(tmp_path)).query("eval_qna_0", "What is X?")
+    queries, _, _ = QueryTransformation(make_query_args(query_type=HYDE_QUERY), make_query_output_path(tmp_path)).query("eval_qna_0", "What is X?")
 
     assert queries[0].transformed_query == I_DONT_KNOW
     assert "HyDE I don't know : 1" in capsys.readouterr().out
@@ -536,10 +536,10 @@ def test_query_multi_gives_one_query_hash_and_path_per_phrasing(fake_query_llm, 
     hash and path, each file exists and 0 failures are printed.
     """
     fake_query_llm.replies["What is X?"] = {"multi": "What does X mean?\n\n  Define X.  \nTell me about X."}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
     query_args = make_query_args(query_type=MULTI_QUERY)
 
-    queries, query_hashes, query_file_paths = QueryTransformation(query_args, query_path).query("eval_qna_0", "What is X?")
+    queries, query_hashes, query_paths = QueryTransformation(query_args, query_output_path).query("eval_qna_0", "What is X?")
 
     transformed_queries = []
     for query in queries:
@@ -550,11 +550,11 @@ def test_query_multi_gives_one_query_hash_and_path_per_phrasing(fake_query_llm, 
     assert transformed_queries == ["What does X mean?", "Define X.", "Tell me about X."]
     assert len(query_hashes) == 3
     assert len(set(query_hashes)) == 3
-    assert len(set(query_file_paths)) == 3
+    assert len(set(query_paths)) == 3
     for index in range(3):
         assert query_hashes[index] == paths.get_query_hash(query_args, transformed_queries[index])
-        assert query_file_paths[index] == paths.get_query_file_path(query_path, query_hashes[index])
-        assert os.path.exists(query_file_paths[index])
+        assert query_paths[index] == paths.get_query_file_path(query_output_path, query_hashes[index])
+        assert os.path.exists(query_paths[index])
     assert "Multi-query I don't know : 0" in capsys.readouterr().out
 
 
@@ -571,14 +571,14 @@ def test_query_multi_keeps_nothing_when_the_line_count_is_wrong(fake_query_llm, 
     What it does: checks no phrasing is kept or saved, the three lists are empty and 1 failure is printed.
     """
     fake_query_llm.replies["What is X?"] = {"multi": multi_reply}
-    query_path = make_query_path(tmp_path)
+    query_output_path = make_query_output_path(tmp_path)
 
-    queries, query_hashes, query_file_paths = QueryTransformation(make_query_args(query_type=MULTI_QUERY), query_path).query("eval_qna_0", "What is X?")
+    queries, query_hashes, query_paths = QueryTransformation(make_query_args(query_type=MULTI_QUERY), query_output_path).query("eval_qna_0", "What is X?")
 
     assert queries == []
     assert query_hashes == []
-    assert query_file_paths == []
-    assert list_query_files(query_path) == []
+    assert query_paths == []
+    assert list_query_files(query_output_path) == []
     assert "Multi-query I don't know : 1" in capsys.readouterr().out
 
 
@@ -590,7 +590,7 @@ def test_query_multi_calls_the_llm_every_time(fake_query_llm, tmp_path):
     before it runs.
     """
     fake_query_llm.replies["What is X?"] = {"multi": "a\nb\nc"}
-    query_transformation = QueryTransformation(make_query_args(query_type=MULTI_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=MULTI_QUERY), make_query_output_path(tmp_path))
 
     query_transformation.query("eval_qna_0", "What is X?")
     query_transformation.query("eval_qna_0", "What is X?")
@@ -610,7 +610,7 @@ def test_query_batch_gives_a_dict_keyed_by_question_id(fake_query_llm, tmp_path)
     """
     fake_query_llm.replies["Q one?"] = {"rewrite": "Q one again?"}
     fake_query_llm.replies["Q two?"] = {"rewrite": "Q two again?"}
-    query_transformation = QueryTransformation(make_query_args(query_type=REWRITTEN_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=REWRITTEN_QUERY), make_query_output_path(tmp_path))
 
     results = query_transformation.query_batch(["eval_qna_0", "eval_qna_1"], ["Q one?", "Q two?"])
 
@@ -636,14 +636,14 @@ def test_query_batch_gives_lists_for_multi(fake_query_llm, tmp_path):
     What it does: checks the value of the id is the multi result: three queries, three hashes and three paths.
     """
     fake_query_llm.replies["Q one?"] = {"multi": "a\nb\nc"}
-    query_transformation = QueryTransformation(make_query_args(query_type=MULTI_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=MULTI_QUERY), make_query_output_path(tmp_path))
 
     results = query_transformation.query_batch(["eval_qna_0"], ["Q one?"])
 
-    queries, query_hashes, query_file_paths = results["eval_qna_0"]
+    queries, query_hashes, query_paths = results["eval_qna_0"]
     assert len(queries) == 3
     assert len(query_hashes) == 3
-    assert len(query_file_paths) == 3
+    assert len(query_paths) == 3
 
 
 def test_query_batch_raises_when_the_lists_differ_in_length(fake_query_llm, tmp_path):
@@ -652,13 +652,13 @@ def test_query_batch_raises_when_the_lists_differ_in_length(fake_query_llm, tmp_
     Output: ValueError, and the saved files.
     What it does: checks nothing is made when the lists do not match.
     """
-    query_path = make_query_path(tmp_path)
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_path)
+    query_output_path = make_query_output_path(tmp_path)
+    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), query_output_path)
 
     with pytest.raises(ValueError, match="must be the same length"):
         query_transformation.query_batch(["eval_qna_0", "eval_qna_1"], ["Q one?"])
 
-    assert os.listdir(query_path) == []
+    assert os.listdir(query_output_path) == []
 
 
 # ---------- get_query_hash ----------
@@ -710,11 +710,11 @@ def test_save_query_then_load_query_gives_the_same_query_and_leaves_no_temporary
         original_question="What is X?",
         transformed_query="X is a thing.",
     )
-    query_file_path = str(tmp_path / "new_folder" / "abc.json")
+    query_path = str(tmp_path / "new_folder" / "abc.json")
 
-    save_query(query_file_path, query)
+    save_query(query_path, query)
 
-    assert load_query(query_file_path) == query
+    assert load_query(query_path) == query
     assert os.listdir(str(tmp_path / "new_folder")) == ["abc.json"]
 
 
@@ -745,8 +745,8 @@ def test_split_queries_gives_the_same_disjoint_val_and_test_every_run(fake_query
     query_args = make_query_args(query_type=ORIGINAL_QUERY)
     query_benchmark_args = make_query_benchmark_args(val_queries_size=6, test_queries_size=3)
 
-    val_queries, test_queries = QueryTransformation(query_args, make_query_path(tmp_path), query_benchmark_args).split_queries(queries)
-    val_queries_again, test_queries_again = QueryTransformation(query_args, make_query_path(tmp_path), query_benchmark_args).split_queries(queries)
+    val_queries, test_queries = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
+    val_queries_again, test_queries_again = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
 
     val_ids = get_query_ids(val_queries)
     test_ids = get_query_ids(test_queries)
@@ -767,7 +767,7 @@ def test_split_queries_uses_all_queries_for_both_when_split_is_off(fake_query_ll
     query_args = make_query_args(query_type=ORIGINAL_QUERY)
     query_benchmark_args = make_query_benchmark_args(query_split=False, val_queries_size=50, test_queries_size=50)
 
-    val_queries, test_queries = QueryTransformation(query_args, make_query_path(tmp_path), query_benchmark_args).split_queries(queries)
+    val_queries, test_queries = QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
 
     assert get_query_ids(val_queries) == ["q_a", "q_b", "q_c"]
     assert get_query_ids(test_queries) == ["q_a", "q_b", "q_c"]
@@ -789,7 +789,7 @@ def test_split_queries_raises_for_invalid_sizes(fake_query_llm, tmp_path, val_qu
     query_benchmark_args = make_query_benchmark_args(val_queries_size=val_queries_size, test_queries_size=test_queries_size)
 
     with pytest.raises(ValueError, match=message):
-        QueryTransformation(query_args, make_query_path(tmp_path), query_benchmark_args).split_queries(queries)
+        QueryTransformation(query_args, make_query_output_path(tmp_path), query_benchmark_args).split_queries(queries)
 
 
 def test_split_queries_raises_when_the_layer_has_no_query_benchmark_args(fake_query_llm, tmp_path):
@@ -799,7 +799,7 @@ def test_split_queries_raises_when_the_layer_has_no_query_benchmark_args(fake_qu
     What it does: checks the layer works without the benchmark args, and only split_queries asks for them.
     """
     queries = [make_query("q_a"), make_query("q_b"), make_query("q_c")]
-    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_path(tmp_path))
+    query_transformation = QueryTransformation(make_query_args(query_type=ORIGINAL_QUERY), make_query_output_path(tmp_path))
 
     with pytest.raises(ValueError, match="needs query_benchmark_args"):
         query_transformation.split_queries(queries)

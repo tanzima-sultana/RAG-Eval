@@ -1,34 +1,41 @@
 import dataclasses
 
-from src.common.args import QueryArgs, RetrievalArgs
-from src.schema.chunk import Chunk
-from src.schema.index import Bm25Index, FaissIndex
-from src.schema.vectordb import VectorDb
-from src.schema.query import Query
-from src.schema.retrieved import Retrieved
+from common.args import EmbedderArgs
+from common.args import FaissArgs
+from common.args import QueryArgs
+from common.args import RetrievalArgs
+from common.args import VectorDbArgs
+from schema.retrieved_eval import RetrievedEval
+
+
+@dataclasses.dataclass
+class Setup:
+	# One setup and the scores of one query retrieved with it. Every query of one setup has the same setup_hash
+	# The hash of the build hash, the query args and the retrieval args, without the scores
+	setup_hash: str
+	build_hash: str
+	embedder_args: EmbedderArgs
+	chunk_hash: str
+	chunk_path: str
+	bm25_index_path: str
+	# FAISS or VECTORDB
+	dense_index_type: str
+	# The one of faiss_args and vectordb_args this setup does not use is None
+	faiss_args: FaissArgs | None
+	vectordb_args: VectorDbArgs | None
+	query_args: QueryArgs
+	query_output_path: str
+	retrieval_args: RetrievalArgs
+	retrieved_output_path: str
+	retrieved_eval: RetrievedEval
+
 
 @dataclasses.dataclass
 class SetupScore:
-	# The val queries the means are taken over
+	# One setup and the means of its scores over all of its queries
+	setup: Setup
 	queries_count: int
 	mean_hit: float
 	mean_recall: float
 	mean_mrr: float
 	mean_ndcg: float
-
-@dataclasses.dataclass
-class Setup:
-	build_hash: str
-	chunks: Chunk
-	bm25_index: Bm25Index
-	dense_index: FaissIndex | VectorDb
-	dense_index_type: str 
-	query_args: QueryArgs
-	query_path: str 
-	query_hash: str 
-	query: Query
-	retrieval_args: RetrievalArgs
-	retrieved_path: str 
-	retrieved_hash: str 
-	retrieved: Retrieved
-	score: SetupScore

@@ -155,10 +155,10 @@ def test_constructor_builds_the_reranker_only_with_reranking(fake_retrieval, tmp
 
 def test_retrieve_without_reranking_keeps_top_k_chunks(fake_retrieval, tmp_path, indexes):
     retrieval = Retrieval(make_retrieval_args(), str(tmp_path))
-    retrieved, retrieved_hash, retrieved_file_path = retrieve_one(retrieval, make_query(), indexes)
+    retrieved, retrieved_hash, retrieved_path = retrieve_one(retrieval, make_query(), indexes)
     assert [chunk.chunk_id for chunk in retrieved.chunks] == ["c0", "c1", "c2"]
     assert (retrieved.reranking, retrieved.top_k, retrieved.rerank_top_k, retrieved.question_id) == (False, 3, 0, "q1")
-    assert retrieved_file_path == paths.get_retrieved_file_path(str(tmp_path), retrieved_hash)
+    assert retrieved_path == paths.get_retrieved_file_path(str(tmp_path), retrieved_hash)
 
 
 def test_retrieve_with_reranking_keeps_rerank_top_k_chunks(fake_retrieval, tmp_path, indexes):
