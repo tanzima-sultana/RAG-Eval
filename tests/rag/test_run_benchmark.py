@@ -869,3 +869,64 @@ def test_split_queries_raises_for_invalid_percentages(val_percentage, test_perce
 
     with pytest.raises(ValueError, match=message):
         run_benchmark_module.split_queries_for_benchmark(query_benchmark_args, eval_samples, queries_by_eval_sample_id)
+
+
+# ---------- the test summary ----------
+
+
+def make_summary_response(state, seconds, cost, cache_hit):
+    """
+    Input: state; seconds; cost; cache_hit of the answer LLM.
+    Output: a placeholder Response holding only the fields the summary reads.
+    What it does: builds one test question's response.
+    """
+    return types.SimpleNamespace(
+        status=types.SimpleNamespace(state=state),
+        latency=types.SimpleNamespace(total_seconds=seconds),
+        cost_usd=cost,
+        answer_model=types.SimpleNamespace(cache_hit=cache_hit),
+    )
+
+
+def test_print_test_summary_prints_the_counts_means_percentiles_and_costs(capsys):
+    """
+    Input: three responses, one failed and one cached, with their answer evals.
+    Output: the printed summary.
+    What it does: checks every figure, with the failed question included.
+    """
+    responses = [
+        make_summary_response("successful", 1.0, 0.002, False),
+        make_summary_response("successful", 2.0, 0.004, True),
+        make_summary_response("failed", 6.0, 0.0, False),
+    ]
+    answer_evals = [
+        types.SimpleNamespace(scores={"correctness": 1.0, "faithfulness": 0.5}),
+        types.SimpleNamespace(scores={"correctness": 0.5, "faithfulness": 1.0}),
+        types.SimpleNamespace(scores={"correctness": 0.0, "faithfulness": 0.0}),
+    ]
+
+    run_benchmark_module.print_test_summary("best.json", responses, answer_evals)
+
+    output = capsys.readouterr().out
+    assert "Test summary : best.json" in output
+    assert "questions : 3 (successful 2, failed 1, answers from cache 1)" in output
+    assert "correctness : mean 0.5000" in output
+    assert "faithfulness : mean 0.5000" in output
+    assert "latency : mean 3.0000 s, p50 2.0000 s, p95 5.6000 s" in output
+    assert "cost per question : mean $0.002000" in output
+    assert "total cost : $0.006000" in output
+
+
+def test_print_test_summary_handles_one_question_and_none(capsys):
+    """
+    Input: one response, then none.
+    Output: the printed text.
+    What it does: checks one question gives its own latency as p95, and none prints a message.
+    """
+    run_benchmark_module.print_test_summary(
+        "best.json", [make_summary_response("successful", 1.5, 0.0, False)], [types.SimpleNamespace(scores={"relevance": 1.0})]
+    )
+    assert "p50 1.5000 s, p95 1.5000 s" in capsys.readouterr().out
+
+    run_benchmark_module.print_test_summary("best.json", [], [])
+    assert "No test questions." in capsys.readouterr().out

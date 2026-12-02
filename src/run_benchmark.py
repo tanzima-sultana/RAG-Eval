@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import statistics
 import time
 
 from common import constants
@@ -32,7 +33,9 @@ from rag.serving.pipeline import Pipeline
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
 from schema.eval_dataset_metadata import EvalDatasetMetadata
+from schema.answer_eval import AnswerEval
 from schema.manifest import BuildManifest
+from schema.response import Response
 from schema.setup import Setup
 
 
@@ -359,6 +362,49 @@ def run_benchmark(
 	return best_setup_paths
 
 
+def print_test_summary(best_setup_path: str, responses: list[Response], answer_evals: list[AnswerEval]) -> None:
+	"""
+	Input: best_setup_path; responses, one per test question; answer_evals, one per test question.
+	Output: nothing.
+	What it does: prints the question counts, the mean of each score, the latency and the cost of the test questions.
+	"""
+	print(f"\nTest summary : {best_setup_path}")
+	if len(responses) == 0:
+		print("No test questions.")
+		return
+
+	successful_count = 0
+	cached_count = 0
+	latencies = []
+	costs = []
+	for response in responses:
+		if response.status.state == "successful":
+			successful_count += 1
+		if response.answer_model.cache_hit:
+			cached_count += 1
+		latencies.append(response.latency.total_seconds)
+		costs.append(response.cost_usd)
+	failed_count = len(responses) - successful_count
+	print(f"  questions : {len(responses)} (successful {successful_count}, failed {failed_count}, answers from cache {cached_count})")
+
+	for metric_name in answer_evals[0].scores:
+		scores = []
+		for answer_eval in answer_evals:
+			scores.append(answer_eval.scores[metric_name])
+		print(f"  {metric_name} : mean {statistics.mean(scores):.4f}")
+
+	# A percentile needs at least 2 values
+	p95_latency = latencies[0]
+	if len(latencies) > 1:
+		p95_latency = statistics.quantiles(latencies, n=100, method="inclusive")[94]
+	print(
+		f"  latency : mean {statistics.mean(latencies):.4f} s, p50 {statistics.median(latencies):.4f} s, "
+		f"p95 {p95_latency:.4f} s"
+	)
+	print(f"  cost per question : mean ${statistics.mean(costs):.6f}")
+	print(f"  total cost : ${sum(costs):.6f}")
+
+
 if __name__ == "__main__":
 	print("\n ------------- Benchmark -------- \n")
 	start = time.time()
@@ -405,9 +451,11 @@ if __name__ == "__main__":
 
 		answers_by_eval_sample_id = {}
 		retrieved_contexts_by_eval_sample_id = {}
+		responses = []
 		for eval_sample in test_eval_samples:
 			# The live eval stays off: the benchmark judges the answers itself, with the reference answers
 			response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False)
+			responses.append(response)
 
 			answers_by_eval_sample_id[eval_sample.id] = response.answer.answer_texts
 			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
@@ -431,6 +479,8 @@ if __name__ == "__main__":
 		)
 		for answer_eval in answer_evals:
 			print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
+
+		print_test_summary(best_setup_path, responses, answer_evals)
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)
