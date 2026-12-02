@@ -64,7 +64,6 @@ src/
         run_build.py                      # builds the indexes: ingestion, chunking, embedding, indexing, vector DB
         run_eval_dataset.py               # loads the saved eval dataset, or generates one (paid, ALLOW_PAID_API=1)
         run_benchmark.py                  # retrieval benchmark on val, answer benchmark on test for top n
-        run_analysis.py                   # reads saved scores, writes summaries, comparisons and reports
 
         common/
                 constants.py
@@ -86,7 +85,6 @@ src/
                 prompt.py
                 answer.py
                 answer_eval.py
-                analysis.py
                 llm.py
                 setup.py                    
 
@@ -121,9 +119,6 @@ src/
                 eval_dataset.py                
                 retrieval_evaluation.py         
                 answer_evaluation.py            
-
-        analysis/                         
-		
 
         api/                             
                 app.py                       
