@@ -55,6 +55,9 @@ class Response:
 	citations: list[Citation]
 	retrieved_context_texts: list[str]
 
+	# The total cost of the question in US dollars: the query and answer LLMs, without the eval
+	cost_usd: float
+
 	answer_eval_model: Model
 	answer_eval: AnswerEval
 	answer_eval_latency: float

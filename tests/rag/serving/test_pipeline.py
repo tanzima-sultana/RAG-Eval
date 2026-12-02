@@ -720,6 +720,7 @@ def test_invoke_returns_a_successful_response_with_the_model_and_latency(tmp_pat
     assert response.status == Status(state="successful", message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE)
     assert response.answer_model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7, cost_usd=0.25)
     assert response.query_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+    assert response.cost_usd == 0.25
     assert response.answer_eval.scores == {}
     assert response.answer_eval_latency == 0.0
     assert pipeline.dataset_name == "testdataset"
@@ -831,6 +832,7 @@ def test_invoke_judges_the_answer_only_when_asked_and_outside_the_total_latency(
     assert response.status.state == "successful"
     assert response.answer_eval.scores == {"faithfulness": 1.0, "relevance": 0.5}
     assert response.answer_eval_model == Model(llm_model="ollama_chat/judge", input_tokens=20, output_tokens=3, cost_usd=0.5)
+    assert response.cost_usd == 0.25
     assert response.answer_eval_latency > 0.0
 
 
@@ -876,3 +878,31 @@ def test_invoke_counts_the_query_llm_tokens_and_cost_of_the_question_only(tmp_pa
     response = pipeline.invoke("q1", "What is X?")
 
     assert response.query_model == Model(llm_model="ollama_chat/query", input_tokens=30, output_tokens=9, cost_usd=0.125)
+    assert response.cost_usd == 0.375
+
+
+def test_invoke_keeps_the_cost_spent_before_a_failure(tmp_path, monkeypatch):
+    """
+    Input: a query LLM that makes a call, and a retrieval that raises.
+    Output: the Response.
+    What it does: checks the total cost of the failed question holds the query LLM's cost.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "an answer")
+    query_llm_provider = FakeCountingLLMProvider("ollama_chat/query")
+    pipeline.query_transformation.query_llm_provider = query_llm_provider
+    query_result = pipeline.query_transformation.query("q1", "What is X?")
+
+    def query_with_a_call(question_id, question):
+        query_llm_provider.add_call(30, 9, 0.125)
+        return query_result
+
+    def retrieve_that_fails(*arguments):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(pipeline.query_transformation, "query", query_with_a_call)
+    monkeypatch.setattr(pipeline.retrieval, "retrieve", retrieve_that_fails)
+
+    response = pipeline.invoke("q1", "What is X?")
+
+    assert response.status.state == "failed"
+    assert response.cost_usd == 0.125

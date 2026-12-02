@@ -422,6 +422,7 @@ if __name__ == "__main__":
 			print(f"Latency : {response.latency}")
 			print(f"Query model : {response.query_model}")
 			print(f"Answer model : {response.answer_model}")
+			print(f"Cost USD : {response.cost_usd}")
 
 		answer_evals = answer_evaluation.evaluate(
 			test_eval_samples,
