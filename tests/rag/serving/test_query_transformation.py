@@ -678,7 +678,7 @@ def test_load_query_returns_none_when_there_is_no_file(tmp_path):
     Output: the loaded value.
     What it does: checks load_query returns None.
     """
-    assert load_query(str(tmp_path / "queries" / "missing.json")) is None
+    assert load_query(str(tmp_path / "queries" / "missing.json"), "q1") is None
 
 
 def test_save_query_then_load_query_gives_the_same_query_and_leaves_no_temporary_file(tmp_path):
@@ -699,5 +699,8 @@ def test_save_query_then_load_query_gives_the_same_query_and_leaves_no_temporary
 
     save_query(query_path, query)
 
-    assert load_query(query_path) == query
+    assert load_query(query_path, query.question_id) == query
+    with open(query_path, encoding="utf-8") as f:
+        assert "question_id" not in f.read()
+    assert load_query(query_path, "another id").question_id == "another id"
     assert os.listdir(str(tmp_path / "new_folder")) == ["abc.json"]

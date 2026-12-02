@@ -182,8 +182,8 @@ class Pipeline:
 			prompt_seconds=0.0,
 			answer_seconds=0.0
 		)
-		query_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
-		answer_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+		query_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False)
+		answer_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False)
 		# The step being run, so an error can be named by it
 		current_error = PipelineError.UNEXPECTED_FAILED
 
@@ -313,7 +313,7 @@ class Pipeline:
 
 			# 7. Answer eval, outside the total latency. A failure leaves the answer successful
 			answer_eval = AnswerEval(question_id=qus_id, scores={})
-			answer_eval_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+			answer_eval_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False)
 			answer_eval_latency = 0.0
 			dev_msg = PIPELINE_SUCCESS_DEV_MESSAGE
 			if run_answer_eval:
@@ -353,13 +353,14 @@ class Pipeline:
 		"""
 		Input: cost_before and cost_after, an LLM's running totals around one step.
 		Output: the Model of that step.
-		What it does: takes the difference of the tokens and cost.
+		What it does: takes the difference of the tokens and cost. No new call means a cache hit.
 		"""
 		return Model(
 			llm_model=cost_after.llm_model,
 			input_tokens=cost_after.input_tokens - cost_before.input_tokens,
 			output_tokens=cost_after.output_tokens - cost_before.output_tokens,
-			cost_usd=cost_after.total_cost - cost_before.total_cost
+			cost_usd=cost_after.total_cost - cost_before.total_cost,
+			cache_hit=cost_after.number_of_calls == cost_before.number_of_calls
 		)
 
 	def make_failed_response(
@@ -386,7 +387,7 @@ class Pipeline:
 			citations=[],
 			retrieved_context_texts=[],
 			cost_usd=query_model.cost_usd + answer_model.cost_usd,
-			answer_eval_model=Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0),
+			answer_eval_model=Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False),
 			answer_eval=AnswerEval(question_id=qus_id, scores={}),
 			answer_eval_latency=0.0,
 			status=Status(state=STATE_FAILED, message=pipeline_error.message, dev_msg=dev_msg)

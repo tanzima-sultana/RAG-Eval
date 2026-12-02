@@ -145,7 +145,7 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path)
+		query = load_query(query_path, question_id)
 		if query is None:
 			query = make_original_query(self.query_args, question_id, question)
 			save_query(query_path, query)
@@ -161,7 +161,7 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path)
+		query = load_query(query_path, question_id)
 		if query is None:
 			query = make_rewritten_query(self.query_args, question_id, question, self.query_llm_provider)
 			save_query(query_path, query)
@@ -177,7 +177,7 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path)
+		query = load_query(query_path, question_id)
 		if query is None:
 			query = make_hyde_query(self.query_args, question_id, question, self.query_llm_provider)
 			save_query(query_path, query)

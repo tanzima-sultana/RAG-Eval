@@ -99,7 +99,7 @@ class Retrieval:
 		# 2. Load the saved result
 		retrieved_hash = paths.get_retrieved_hash(build_hash, self.retrieval_args, query_hash)
 		retrieved_path = paths.get_retrieved_file_path(self.retrieved_output_path, retrieved_hash)
-		retrieved = load_retrieved(retrieved_path)
+		retrieved = load_retrieved(retrieved_path, query.question_id)
 		if retrieved is not None:
 			return retrieved, retrieved_hash, retrieved_path
 

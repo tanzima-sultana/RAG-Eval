@@ -199,9 +199,12 @@ def test_retrieved_hash_changes_with_the_settings_that_shape_the_result():
 def test_cache_saves_and_loads_the_whole_retrieved(tmp_path):
     retrieved = Retrieved(question_id="q1", reranking=False, top_k=3, rerank_top_k=0, chunks=[make_chunk("c0"), make_chunk("c1")])
     file_path = str(tmp_path / "folder" / "r.json")
-    assert load_retrieved(file_path) is None
+    assert load_retrieved(file_path, retrieved.question_id) is None
     save_retrieved(file_path, retrieved)
-    assert load_retrieved(file_path) == retrieved
+    assert load_retrieved(file_path, retrieved.question_id) == retrieved
+    with open(file_path, encoding="utf-8") as f:
+        assert "question_id" not in f.read()
+    assert load_retrieved(file_path, "another id").question_id == "another id"
 
 
 def test_documents_to_chunks_follows_the_document_order():

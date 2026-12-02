@@ -13,30 +13,33 @@ from schema.query import Query
 
 def save_query(query_file_path: str, query: Query) -> None:
 	"""
-	Input: query_file_path, the file the query is saved to; query, one Query.
+	Input: query_file_path; query, one Query.
 	Output: nothing.
-	What it does: saves the query as JSON to a temporary file, then renames it to query_file_path, so a crash never
-	leaves a half-written file. A file with the same name is overwritten.
+	What it does: saves the query without its question id, through a temporary file.
 	"""
 	os.makedirs(os.path.dirname(query_file_path), exist_ok=True)
 
+	query_dict = dataclasses.asdict(query)
+	del query_dict["question_id"]
+
 	temporary_file = query_file_path + ".tmp"
 	with open(temporary_file, "w", encoding="utf-8") as f:
-		json.dump(dataclasses.asdict(query), f, indent=2)
+		json.dump(query_dict, f, indent=2)
 	os.replace(temporary_file, query_file_path)
 
 
-def load_query(query_file_path: str) -> Query | None:
+def load_query(query_file_path: str, question_id: str) -> Query | None:
 	"""
-	Input: query_file_path, the file a query was saved to.
-	Output: the saved Query, or None if there is no file.
-	What it does: reads the JSON file and builds the Query from it.
+	Input: query_file_path; question_id, the id of the current question.
+	Output: the saved Query with that id, or None if there is no file.
+	What it does: reads a saved query.
 	"""
 	if not os.path.exists(query_file_path):
 		return None
 
 	with open(query_file_path, encoding="utf-8") as f:
 		query_dict = json.load(f)
+	query_dict["question_id"] = question_id
 	query = Query(**query_dict)
 	return query
 

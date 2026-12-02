@@ -51,6 +51,7 @@ class FakeCountingLLMProvider:
         self.input_tokens = 0
         self.output_tokens = 0
         self.total_cost = 0.0
+        self.number_of_calls = 0
 
     def add_call(self, input_tokens, output_tokens, cost):
         """
@@ -61,6 +62,7 @@ class FakeCountingLLMProvider:
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
         self.total_cost += cost
+        self.number_of_calls += 1
 
     def compute_cost(self):
         """
@@ -69,7 +71,7 @@ class FakeCountingLLMProvider:
         What it does: nothing else.
         """
         return LLMCost(
-            llm_model=self.llm_model, number_of_calls=0, input_tokens=self.input_tokens, cache_creation_tokens=0,
+            llm_model=self.llm_model, number_of_calls=self.number_of_calls, input_tokens=self.input_tokens, cache_creation_tokens=0,
             cache_read_tokens=0, output_tokens=self.output_tokens, total_cost=self.total_cost,
         )
 
@@ -667,7 +669,7 @@ def test_invoke_returns_a_failed_response_and_does_not_raise_when_a_step_fails(
         else:
             assert step_seconds[step_index] == 0.0
     assert response.latency.total_seconds >= sum(step_seconds)
-    assert response.answer_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+    assert response.answer_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False)
 
 
 @pytest.mark.parametrize("question_id, question", [("q1", "  "), ("", "What is X?")])
@@ -718,8 +720,8 @@ def test_invoke_returns_a_successful_response_with_the_model_and_latency(tmp_pat
     response = pipeline.invoke("q1", "What is X?")
 
     assert response.status == Status(state="successful", message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE)
-    assert response.answer_model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7, cost_usd=0.25)
-    assert response.query_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+    assert response.answer_model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7, cost_usd=0.25, cache_hit=False)
+    assert response.query_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0, cache_hit=False)
     assert response.cost_usd == 0.25
     assert response.answer_eval.scores == {}
     assert response.answer_eval_latency == 0.0
@@ -831,7 +833,7 @@ def test_invoke_judges_the_answer_only_when_asked_and_outside_the_total_latency(
 
     assert response.status.state == "successful"
     assert response.answer_eval.scores == {"faithfulness": 1.0, "relevance": 0.5}
-    assert response.answer_eval_model == Model(llm_model="ollama_chat/judge", input_tokens=20, output_tokens=3, cost_usd=0.5)
+    assert response.answer_eval_model == Model(llm_model="ollama_chat/judge", input_tokens=20, output_tokens=3, cost_usd=0.5, cache_hit=False)
     assert response.cost_usd == 0.25
     assert response.answer_eval_latency > 0.0
 
@@ -877,7 +879,7 @@ def test_invoke_counts_the_query_llm_tokens_and_cost_of_the_question_only(tmp_pa
 
     response = pipeline.invoke("q1", "What is X?")
 
-    assert response.query_model == Model(llm_model="ollama_chat/query", input_tokens=30, output_tokens=9, cost_usd=0.125)
+    assert response.query_model == Model(llm_model="ollama_chat/query", input_tokens=30, output_tokens=9, cost_usd=0.125, cache_hit=False)
     assert response.cost_usd == 0.375
 
 
@@ -906,3 +908,40 @@ def test_invoke_keeps_the_cost_spent_before_a_failure(tmp_path, monkeypatch):
 
     assert response.status.state == "failed"
     assert response.cost_usd == 0.125
+
+
+def test_invoke_marks_a_cache_hit_when_an_llm_makes_no_real_call(tmp_path, monkeypatch):
+    """
+    Input: a first question whose query, answer and judge LLMs make calls, then a repeat where none does.
+    Output: the two Responses.
+    What it does: checks cache_hit is false for the new question and true for the repeated one, for all three LLMs.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "an answer")
+    query_llm_provider = FakeCountingLLMProvider("ollama_chat/query")
+    pipeline.query_transformation.query_llm_provider = query_llm_provider
+    query_result = pipeline.query_transformation.query("q1", "What is X?")
+
+    def query_with_a_call(question_id, question):
+        query_llm_provider.add_call(30, 9, 0.125)
+        return query_result
+
+    monkeypatch.setattr(pipeline.query_transformation, "query", query_with_a_call)
+
+    first_response = pipeline.invoke("q1", "What is X?", run_answer_eval=True)
+
+    assert first_response.query_model.cache_hit is False
+    assert first_response.answer_model.cache_hit is False
+    assert first_response.answer_eval_model.cache_hit is False
+
+    monkeypatch.setattr(pipeline.query_transformation, "query", lambda question_id, question: query_result)
+    monkeypatch.setattr(pipeline.answer_generator, "answer", lambda prompt: Answer(question_id="q2", answer_texts="an answer"))
+    monkeypatch.setattr(
+        pipeline.answer_evaluation, "evaluate_live", lambda *arguments: AnswerEval(question_id="q2", scores={})
+    )
+
+    second_response = pipeline.invoke("q2", "What is X?", run_answer_eval=True)
+
+    assert second_response.query_model.cache_hit is True
+    assert second_response.answer_model.cache_hit is True
+    assert second_response.answer_eval_model.cache_hit is True
+    assert second_response.cost_usd == 0.0

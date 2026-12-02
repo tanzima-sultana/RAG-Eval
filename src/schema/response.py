@@ -41,6 +41,8 @@ class Model:
 	input_tokens: int
 	output_tokens: int
 	cost_usd: float
+	# True when the step needed a reply of this LLM and made no real call
+	cache_hit: bool
 
 
 @dataclasses.dataclass
