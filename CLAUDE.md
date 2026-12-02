@@ -123,11 +123,7 @@ src/
                 answer_evaluation.py            
 
         analysis/                         
-                summary.py
-                comparison.py
-                diagnosis.py
-                report.py
-                analysis.py
+		
 
         api/                             
                 app.py                       

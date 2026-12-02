@@ -3,6 +3,8 @@ import os
 import random
 import time
 
+from analysis.answer_analysis import AnswerAnalysis
+from analysis.retrieval_analysis import RetrievalAnalysis
 from common import constants
 from common import paths
 from common.args import FaissArgs
@@ -355,6 +357,9 @@ def run_benchmark(
 
 	elapsed_time = time.time() - start_time
 	print("\nSetup ranking time : ", elapsed_time)
+
+	# 3. Analyze the retrieval of every setup and of the best ones
+	RetrievalAnalysis().analyze(setups, best_setup_paths)
 	return best_setup_paths
 
 
@@ -404,8 +409,11 @@ if __name__ == "__main__":
 
 		answers_by_eval_sample_id = {}
 		retrieved_contexts_by_eval_sample_id = {}
+		seconds_by_eval_sample_id = {}
 		for eval_sample in test_eval_samples:
+			invoke_start_time = time.time()
 			response = pipeline.invoke(eval_sample.id, eval_sample.qus)
+			seconds_by_eval_sample_id[eval_sample.id] = time.time() - invoke_start_time
 			answers_by_eval_sample_id[eval_sample.id] = response.answer_texts
 			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
 			print(f"Question id : {eval_sample.id}")
@@ -421,6 +429,8 @@ if __name__ == "__main__":
 		)
 		for answer_eval in answer_evals:
 			print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
+
+		AnswerAnalysis().analyze(answer_evals, seconds_by_eval_sample_id)
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)
