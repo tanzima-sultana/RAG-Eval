@@ -14,8 +14,10 @@ from rag.build.embedding.embedding import make_embedding_model
 from rag.build.indexing.bm25_indexing import load_bm25_index_from_path
 from rag.build.indexing.faiss_indexing import load_faiss_index_from_path
 from rag.build.indexing.vectordb.qdrant import load_vectordb_from_path
+from rag.serving.context import ContextBuilder
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
+from schema.retrieved import Retrieved
 
 
 class Pipeline:
@@ -27,7 +29,7 @@ class Pipeline:
 		What it does: builds everything once, so every question reuses it. It reads the pipeline config file and the
 		best setup file, then loads the chunks, the embedding model, the BM25 index and the dense index
 		(FAISS or the vector DB) of the setup, then builds the query layer, with the query folder of the config, and the
-		retrieval layer, with the retrieved folder of the setup. The context, prompt and answer layers are None until
+		retrieval layer, with the retrieved folder of the setup. The prompt and answer layers are None until
 		they are built.
 		"""
 		# 1. The pipeline config
@@ -92,27 +94,32 @@ class Pipeline:
 		# 6. The retrieval layer
 		self.retrieval = Retrieval(retrieval_args, retrieved_output_path)
 
-		# 7. The context, prompt and answer layers, not built yet
-		self.context = None
+		# 7. The context layer, then the prompt and answer layers, not built yet
+		self.context_builder = ContextBuilder()
 		self.prompt = None
 		self.answer = None
 
-	def invoke(self, qus_id: str, qus: str) -> None:
+	def invoke(self, qus_id: str, qus: str) -> str:
 		"""
 		Input: qus_id, the id of one question; qus, its text.
 		Output: nothing.
-		What it does: makes the queries of the question with the query layer, then retrieves the chunks of each query
-		with the retrieval layer, one query at a time. A HyDE query the LLM refused to write is not retrieved.
+		What it does: makes the queries of the question, retrieves each one, then joins their chunks in query order, keeping each chunk once.
 		"""
+
+		default_ans = "I do not know"
+		generated_ans = ""
+
 		queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus)
 
+		# 1. Retrieve each query, one at a time
+		retrieved_results = []
 		for query_index in range(len(queries)):
 			query = queries[query_index]
 
 			if query.query_type == constants.HYDE_QUERY and query.transformed_query == constants.I_DONT_KNOW:
 				continue
 
-			self.retrieval.retrieve(
+			retrieve_result = self.retrieval.retrieve(
 				query,
 				query_hashes[query_index],
 				self.build_hash,
@@ -122,3 +129,33 @@ class Pipeline:
 				self.dense_index,
 				self.dense_index_type
 			)
+			retrieved_results.append(retrieve_result[0])
+
+		# 2. Join the chunks of the queries in query order, each chunk once
+		retrieved = None
+		if len(retrieved_results) > 0:
+			joined_chunks_by_id = {}
+			for retrieved_result in retrieved_results:
+				for chunk in retrieved_result.chunks:
+					if chunk.chunk_id not in joined_chunks_by_id:
+						joined_chunks_by_id[chunk.chunk_id] = chunk
+
+			first_retrieved = retrieved_results[0]
+			retrieved = Retrieved(
+				question_id=first_retrieved.question_id,
+				reranking=first_retrieved.reranking,
+				top_k=first_retrieved.top_k,
+				rerank_top_k=first_retrieved.rerank_top_k,
+				chunks=list(joined_chunks_by_id.values())
+			)
+		if not retrieved:
+			return default_ans
+
+		# 3. Context
+		context = self.context_builder.context(retrieved)
+
+		# 4. Prompt
+
+		# 5. Answer generation
+
+		return generated_ans

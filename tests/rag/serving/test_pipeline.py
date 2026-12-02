@@ -18,7 +18,9 @@ from common.args import QueryArgs
 from common.args import QueryLLMArgs
 from common.args import RetrievalArgs
 from rag.serving import pipeline as pipeline_module
+from rag.serving.context import ContextBuilder
 from rag.serving.pipeline import Pipeline
+from schema.retrieved import Retrieved
 
 
 class PipelineRecord:
@@ -46,6 +48,8 @@ class PipelineRecord:
         self.pipeline_config_path = None
         # What the fake query layer gives back: (queries, hashes, paths)
         self.query_result = None
+        # What the fake retrieval gives back: query text -> the chunk ids it finds
+        self.chunk_ids_by_query_text = {}
 
 
 def save_config(tmp_path, query_output_path):
@@ -114,7 +118,7 @@ def make_query(query_text, query_type="original"):
     Output: a placeholder Query holding only the fields the pipeline reads.
     What it does: builds one query for the fake query layer to give back.
     """
-    return types.SimpleNamespace(query_type=query_type, transformed_query=query_text)
+    return types.SimpleNamespace(query_type=query_type, transformed_query=query_text, question_id="q1")
 
 
 def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
@@ -212,13 +216,17 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             """
             Input: the arguments of retrieve.
             Output: a placeholder result.
-            What it does: records every argument.
+            What it does: records every argument and gives back a Retrieved holding the chunk ids the test set for the query text.
             """
             record.events.append("retrieve")
             record.retrieve_calls.append(
                 (query, query_hash, build_hash, chunks, embedding_model, bm25_index, dense_index, dense_index_type)
             )
-            return "retrieved", "hash", "path"
+            chunks = []
+            for chunk_id in record.chunk_ids_by_query_text.get(query.transformed_query, []):
+                chunks.append(types.SimpleNamespace(chunk_id=chunk_id, chunk_texts=f"text of {chunk_id}"))
+            retrieved = Retrieved(question_id=query.question_id, reranking=False, top_k=3, rerank_top_k=2, chunks=chunks)
+            return retrieved, "hash", "path"
 
     monkeypatch.setattr(pipeline_module, "load_chunks", fake_load_chunks)
     monkeypatch.setattr(pipeline_module, "make_embedding_model", fake_make_embedding_model)
@@ -315,7 +323,7 @@ def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieva
     assert record.built_retrieval_layers == [
         (RetrievalArgs(reranking=False, top_k=3, rerank_top_k=2, cross_encoder_model="fake-cross-encoder"), "out/retrieved")
     ]
-    assert pipeline.context is None
+    assert isinstance(pipeline.context_builder, ContextBuilder)
     assert pipeline.prompt is None
     assert pipeline.answer is None
 
@@ -328,16 +336,15 @@ def test_invoke_makes_the_queries_first_and_then_retrieves_each_query(tmp_path, 
     Input: one question that the query layer turns into one query.
     Output: what the query layer and retrieval were given, and what invoke returned.
     What it does: checks the query layer is called first with the question, retrieval is called once with the query and
-    everything the pipeline loaded, and nothing is returned.
+    everything the pipeline loaded.
     """
     record = use_fakes(monkeypatch, tmp_path)
     pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
     query = make_query("What is X?")
     record.query_result = ([query], ["queryhash"], ["querypath"])
 
-    returned = pipeline.invoke("q1", "What is X?")
+    pipeline.invoke("q1", "What is X?")
 
-    assert returned is None
     assert record.events == ["query", "retrieve"]
     assert record.query_calls == [("q1", "What is X?")]
     assert record.retrieve_calls == [
@@ -372,7 +379,7 @@ def test_invoke_skips_a_hyde_query_the_llm_refused_to_write(tmp_path, monkeypatc
     """
     Input: one question whose HyDE query is the "I don't know" text.
     Output: the retrieve calls.
-    What it does: checks nothing is retrieved for it.
+    What it does: checks nothing is retrieved for it and invoke runs without error.
     """
     record = use_fakes(monkeypatch, tmp_path)
     pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS", query_type="hyde"))

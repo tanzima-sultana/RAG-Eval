@@ -369,11 +369,13 @@ if __name__ == "__main__":
 	build_manifests, dataset_name = load_build_manifest_for_benchmark(args)
 	eval_samples = load_eval_samples_for_benchmark(args, dataset_name)
 	queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args = load_queries(args, eval_samples)
+
 	val_eval_samples, val_queries_by_eval_sample_id, test_eval_samples, test_queries_by_eval_sample_id = split_queries_for_benchmark(
 		query_benchmark_args,
 		eval_samples,
 		queries_by_eval_sample_id
 	)
+	
 	best_setup_paths = run_benchmark(
 		args,
 		build_manifests,
