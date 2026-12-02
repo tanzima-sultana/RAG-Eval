@@ -409,6 +409,9 @@ if __name__ == "__main__":
 			invoke_start_time = time.time()
 			response = pipeline.invoke(eval_sample.id, eval_sample.qus)
 			answer_seconds = time.time() - invoke_start_time
+			print(f"Status : {response.status}")
+			print(f"Latency : {response.latency}")
+			print(f"Model : {response.model}")
 			answers_by_eval_sample_id[eval_sample.id] = response.answer_texts
 			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
 			print(f"Question id : {eval_sample.id}")

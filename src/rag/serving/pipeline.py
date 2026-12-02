@@ -1,10 +1,13 @@
 import json
 import os
 import re
+import time
 
 import yaml
 
 from common import constants
+from common.error_messages import PIPELINE_SUCCESS_DEV_MESSAGE
+from common.error_messages import PipelineError
 from common.args import EmbedderArgs
 from common.args import FaissArgs
 from common.args import QueryArgs
@@ -24,8 +27,33 @@ from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
 from schema.citation import Citation
 from schema.llm import LLMArgs
+from schema.response import Latency
+from schema.response import Model
 from schema.response import Response
+from schema.response import Status
 from schema.retrieved import Retrieved
+
+
+# The two states of a Status
+STATE_SUCCESSFUL = "successful"
+STATE_FAILED = "failed"
+
+# The answer text of a question that failed
+DEFAULT_ANSWER = "I do not know"
+
+
+class PipelineStartupError(Exception):
+	def __init__(self, pipeline_error: PipelineError, error: Exception):
+		"""
+		Input: pipeline_error, the startup member of PipelineError; error, the error that was raised while building.
+		Output: nothing.
+		What it does: keeps the member, its client message and its dev message with the error's type and text added. The
+		original error is kept as the cause when this is raised from it.
+		"""
+		self.pipeline_error = pipeline_error
+		self.message = pipeline_error.message
+		self.dev_msg = f"{pipeline_error.dev_msg} {type(error).__name__} : {error}"
+		super().__init__(self.dev_msg)
 
 
 class Pipeline:
@@ -38,155 +66,214 @@ class Pipeline:
 		best setup file, then loads the chunks, the embedding model, the BM25 index and the dense index
 		(FAISS or the vector DB) of the setup, then builds the query layer, with the query folder of the config, and the
 		retrieval layer, with the retrieved folder of the setup, then the context, prompt and answer layers, the answer layer
-		with the answer LLM and cache folder of the config.
+		with the answer LLM and cache folder of the config. An error in any part raises PipelineStartupError, named by that
+		part, with the original error as its cause.
 		"""
-		# 1. The pipeline config
-		with open(pipeline_config_path, encoding="utf-8") as f:
-			pipeline_config = yaml.safe_load(f)
-		query_output_path = pipeline_config["inputs"]["query_output_path"]
-		answer_output_path = pipeline_config["inputs"]["answer_output_path"]
-		answer_llm_args = LLMArgs(
-			llm_model=pipeline_config["answer_llm"]["model"],
-			max_tokens=pipeline_config["answer_llm"]["max_tokens"],
-			timeout_seconds=pipeline_config["answer_llm"]["timeout_seconds"]
-		)
-		ollama_args = OllamaArgs(
-			ollama_api_base=pipeline_config["ollama"]["api_base"],
-			ollama_context_length=pipeline_config["ollama"]["context_length"]
-		)
-
-		# 2. The best setup file. The args objects are rebuilt from its JSON
-		with open(best_setup_path, encoding="utf-8") as f:
-			best_setup_dict = json.load(f)
-		setup_dict = best_setup_dict["setup"]
-
-		embedder_args = EmbedderArgs(**setup_dict["embedder_args"])
-
-		faiss_args = None
-		if setup_dict["faiss_args"] is not None:
-			faiss_args = FaissArgs(**setup_dict["faiss_args"])
-
-		vectordb_args = None
-		if setup_dict["vectordb_args"] is not None:
-			vectordb_args = VectorDbArgs(**setup_dict["vectordb_args"])
-
-		query_dict = setup_dict["query_args"]
-		query_llm_args = QueryLLMArgs(**query_dict["query_llm_args"])
-		query_args = QueryArgs(
-			query_llm_args=query_llm_args,
-			query_type=query_dict["query_type"],
-			n_multi_qus=query_dict["n_multi_qus"]
-		)
-
-		retrieval_args = RetrievalArgs(**setup_dict["retrieval_args"])
-		retrieved_output_path = setup_dict["retrieved_output_path"]
-
-		# 3. The chunks, the embedding model and the BM25 index
-		self.build_hash = setup_dict["build_hash"]
-		self.chunks = load_chunks(setup_dict["chunk_path"], setup_dict["chunk_hash"])
-		if self.chunks is None:
-			raise FileNotFoundError(f"No saved chunks in {setup_dict['chunk_path']}. Run scripts/build.sh first.")
-		self.embedding_model = make_embedding_model(embedder_args)
-		self.bm25_index = load_bm25_index_from_path(setup_dict["bm25_index_path"])
-
-		# 4. The dense index of the setup
-		self.dense_index_type = setup_dict["dense_index_type"]
-		if self.dense_index_type == "FAISS":
-			self.dense_index = load_faiss_index_from_path(
-				faiss_args.faiss_type,
-				faiss_args.index_path,
-				self.embedding_model
+		# The part being built, so an error can be named by it
+		startup_error = PipelineError.STARTUP_UNEXPECTED
+		try:
+			# 1. The pipeline config
+			startup_error = PipelineError.STARTUP_CONFIG
+			with open(pipeline_config_path, encoding="utf-8") as f:
+				pipeline_config = yaml.safe_load(f)
+			query_output_path = pipeline_config["inputs"]["query_output_path"]
+			answer_output_path = pipeline_config["inputs"]["answer_output_path"]
+			answer_llm_args = LLMArgs(
+				llm_model=pipeline_config["answer_llm"]["model"],
+				max_tokens=pipeline_config["answer_llm"]["max_tokens"],
+				timeout_seconds=pipeline_config["answer_llm"]["timeout_seconds"]
 			)
-		elif self.dense_index_type == "VECTORDB":
-			self.dense_index = load_vectordb_from_path(
-				vectordb_args.collection_name,
-				self.embedding_model,
-				vectordb_args.qdrant_url
+			ollama_args = OllamaArgs(
+				ollama_api_base=pipeline_config["ollama"]["api_base"],
+				ollama_context_length=pipeline_config["ollama"]["context_length"]
 			)
-		else:
-			raise ValueError(f"dense_index_type ({self.dense_index_type}) must be FAISS or VECTORDB.")
 
-		# 5. The query layer
-		self.query_transformation = QueryTransformation(query_args, query_output_path)
+			# 2. The best setup file. The args objects are rebuilt from its JSON
+			startup_error = PipelineError.STARTUP_BEST_SETUP
+			with open(best_setup_path, encoding="utf-8") as f:
+				best_setup_dict = json.load(f)
+			setup_dict = best_setup_dict["setup"]
 
-		# 6. The retrieval layer
-		self.retrieval = Retrieval(retrieval_args, retrieved_output_path)
+			embedder_args = EmbedderArgs(**setup_dict["embedder_args"])
 
-		# 7. The context, prompt and answer layers
-		self.context_builder = ContextBuilder()
-		self.prompt_builder = PromptBuilder()
-		self.answer_generator = AnswerGenerator(answer_llm_args, ollama_args, answer_output_path)
+			faiss_args = None
+			if setup_dict["faiss_args"] is not None:
+				faiss_args = FaissArgs(**setup_dict["faiss_args"])
+
+			vectordb_args = None
+			if setup_dict["vectordb_args"] is not None:
+				vectordb_args = VectorDbArgs(**setup_dict["vectordb_args"])
+
+			query_dict = setup_dict["query_args"]
+			query_llm_args = QueryLLMArgs(**query_dict["query_llm_args"])
+			query_args = QueryArgs(
+				query_llm_args=query_llm_args,
+				query_type=query_dict["query_type"],
+				n_multi_qus=query_dict["n_multi_qus"]
+			)
+
+			retrieval_args = RetrievalArgs(**setup_dict["retrieval_args"])
+			retrieved_output_path = setup_dict["retrieved_output_path"]
+
+			# 3. The chunks, the embedding model and the BM25 index
+			startup_error = PipelineError.STARTUP_CHUNKS
+			self.build_hash = setup_dict["build_hash"]
+			self.chunks = load_chunks(setup_dict["chunk_path"], setup_dict["chunk_hash"])
+			if self.chunks is None:
+				raise FileNotFoundError(f"No saved chunks in {setup_dict['chunk_path']}. Run scripts/build.sh first.")
+			startup_error = PipelineError.STARTUP_EMBEDDING_MODEL
+			self.embedding_model = make_embedding_model(embedder_args)
+			startup_error = PipelineError.STARTUP_BM25_INDEX
+			self.bm25_index = load_bm25_index_from_path(setup_dict["bm25_index_path"])
+
+			# 4. The dense index of the setup
+			startup_error = PipelineError.STARTUP_DENSE_INDEX
+			self.dense_index_type = setup_dict["dense_index_type"]
+			if self.dense_index_type == "FAISS":
+				self.dense_index = load_faiss_index_from_path(
+					faiss_args.faiss_type,
+					faiss_args.index_path,
+					self.embedding_model
+				)
+			elif self.dense_index_type == "VECTORDB":
+				self.dense_index = load_vectordb_from_path(
+					vectordb_args.collection_name,
+					self.embedding_model,
+					vectordb_args.qdrant_url
+				)
+			else:
+				startup_error = PipelineError.STARTUP_DENSE_INDEX_TYPE
+				raise ValueError(f"dense_index_type ({self.dense_index_type}) must be FAISS or VECTORDB.")
+
+			# 5. The query layer
+			startup_error = PipelineError.STARTUP_QUERY_RETRIEVAL
+			self.query_transformation = QueryTransformation(query_args, query_output_path)
+
+			# 6. The retrieval layer
+			self.retrieval = Retrieval(retrieval_args, retrieved_output_path)
+
+			# 7. The context, prompt and answer layers
+			startup_error = PipelineError.STARTUP_UNEXPECTED
+			self.context_builder = ContextBuilder()
+			self.prompt_builder = PromptBuilder()
+			startup_error = PipelineError.STARTUP_LLM
+			self.answer_generator = AnswerGenerator(answer_llm_args, ollama_args, answer_output_path)
+		except Exception as error:
+			raise PipelineStartupError(startup_error, error) from error
 
 	def invoke(self, qus_id: str, qus: str) -> Response:
 		"""
 		Input: qus_id, the id of one question; qus, its text.
-		Output: one Response with the answer text, its citations and the retrieved context texts. The answer is "I do not
-		know" and the citations and contexts are empty lists if nothing was retrieved or any step failed.
-		What it does: makes the queries of the question, retrieves each one, joins their chunks in query order keeping each
-		chunk once, then builds the context, the prompt and the answer. It then finds the [n] markers in the answer and
-		makes a Citation for each, from the chunk of block n: its file name and its pages plus 1. A marker with no block
-		is left out. It never raises: an error in any step is printed and the default Response is returned.
+		Output: one Response with the latency, the answer text, its citations, the retrieved context texts, the status and
+		the answer LLM with its tokens. A failed question has the answer "I do not know", empty citations and contexts, and
+		a status holding the client and dev messages of its PipelineError.
+		What it does: checks the id and the question are not empty, makes the queries of the question, retrieves each one,
+		joins their chunks in query order keeping each chunk once, then builds the context, the prompt and the answer. It
+		then finds the [n] markers in the answer and makes a Citation for each, from the chunk of block n: its file name and
+		its pages plus 1. A marker with no block is left out. Each step is timed, also when it fails, and a step that is not
+		reached stays 0.0. It never raises: an error in any step is printed and a failed Response is returned.
 		"""
-		default_ans = "I do not know"
-		generated_ans = ""
+		total_start_time = time.perf_counter()
+		latency = Latency(
+			total_seconds=0.0,
+			query_seconds=0.0,
+			retrieval_seconds=0.0,
+			context_seconds=0.0,
+			prompt_seconds=0.0,
+			answer_seconds=0.0
+		)
+		model = Model(llm_model="", input_tokens=0, output_tokens=0)
+		# The step being run, so an error can be named by it
+		current_error = PipelineError.UNEXPECTED_FAILED
 
 		try:
-			queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus)
+			if qus_id.strip() == "" or qus.strip() == "":
+				latency.total_seconds = time.perf_counter() - total_start_time
+				return self.make_failed_response(qus_id, PipelineError.QUERY_EMPTY, PipelineError.QUERY_EMPTY.dev_msg, latency, model)
 
-			# 1. Retrieve each query, one at a time
-			retrieved_results = []
-			for query_index in range(len(queries)):
-				query = queries[query_index]
+			# 1. Queries
+			current_error = PipelineError.QUERY_FAILED
+			step_start_time = time.perf_counter()
+			try:
+				queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus)
+			finally:
+				latency.query_seconds = time.perf_counter() - step_start_time
 
-				if query.query_type == constants.HYDE_QUERY and query.transformed_query == constants.I_DONT_KNOW:
-					continue
+			# 2. Retrieve each query, one at a time, then join their chunks in query order, each chunk once
+			current_error = PipelineError.RETRIEVAL_FAILED
+			step_start_time = time.perf_counter()
+			try:
+				retrieved_results = []
+				for query_index in range(len(queries)):
+					query = queries[query_index]
 
-				retrieve_result = self.retrieval.retrieve(
-					query,
-					query_hashes[query_index],
-					self.build_hash,
-					self.chunks,
-					self.embedding_model,
-					self.bm25_index,
-					self.dense_index,
-					self.dense_index_type
-				)
-				retrieved_results.append(retrieve_result[0])
+					if query.query_type == constants.HYDE_QUERY and query.transformed_query == constants.I_DONT_KNOW:
+						continue
 
-			# 2. Join the chunks of the queries in query order, each chunk once
-			retrieved = None
-			if len(retrieved_results) > 0:
+					retrieve_result = self.retrieval.retrieve(
+						query,
+						query_hashes[query_index],
+						self.build_hash,
+						self.chunks,
+						self.embedding_model,
+						self.bm25_index,
+						self.dense_index,
+						self.dense_index_type
+					)
+					retrieved_results.append(retrieve_result[0])
+
 				joined_chunks_by_id = {}
 				for retrieved_result in retrieved_results:
 					for chunk in retrieved_result.chunks:
 						if chunk.chunk_id not in joined_chunks_by_id:
 							joined_chunks_by_id[chunk.chunk_id] = chunk
+			finally:
+				latency.retrieval_seconds = time.perf_counter() - step_start_time
 
-				first_retrieved = retrieved_results[0]
-				retrieved = Retrieved(
-					question_id=first_retrieved.question_id,
-					reranking=first_retrieved.reranking,
-					top_k=first_retrieved.top_k,
-					rerank_top_k=first_retrieved.rerank_top_k,
-					chunks=list(joined_chunks_by_id.values())
-				)
-			if not retrieved:
-				return Response(question_id=qus_id, answer_texts=default_ans, citations=[], retrieved_context_texts=[])
+			if len(joined_chunks_by_id) == 0:
+				latency.total_seconds = time.perf_counter() - total_start_time
+				return self.make_failed_response(qus_id, PipelineError.NOTHING_RETRIEVED, PipelineError.NOTHING_RETRIEVED.dev_msg, latency, model)
+
+			first_retrieved = retrieved_results[0]
+			retrieved = Retrieved(
+				question_id=first_retrieved.question_id,
+				reranking=first_retrieved.reranking,
+				top_k=first_retrieved.top_k,
+				rerank_top_k=first_retrieved.rerank_top_k,
+				chunks=list(joined_chunks_by_id.values())
+			)
 
 			# 3. Context
-			context = self.context_builder.context(retrieved)
-			retrieved_context_texts = []
-			for chunk in retrieved.chunks:
-				retrieved_context_texts.append(chunk.chunk_texts)
+			current_error = PipelineError.CONTEXT_FAILED
+			step_start_time = time.perf_counter()
+			try:
+				context = self.context_builder.context(retrieved)
+				retrieved_context_texts = []
+				for chunk in retrieved.chunks:
+					retrieved_context_texts.append(chunk.chunk_texts)
+			finally:
+				latency.context_seconds = time.perf_counter() - step_start_time
 
 			# 4. Prompt
-			prompt = self.prompt_builder.prompt(context, qus)
+			current_error = PipelineError.PROMPT_FAILED
+			step_start_time = time.perf_counter()
+			try:
+				prompt = self.prompt_builder.prompt(context, qus)
+			finally:
+				latency.prompt_seconds = time.perf_counter() - step_start_time
 
 			# 5. Answer generation
-			answer = self.answer_generator.answer(prompt)
+			current_error = PipelineError.ANSWER_FAILED
+			step_start_time = time.perf_counter()
+			try:
+				answer = self.answer_generator.answer(prompt)
+			finally:
+				latency.answer_seconds = time.perf_counter() - step_start_time
 			generated_ans = answer.answer_texts
+			model = Model(llm_model=answer.llm_model, input_tokens=answer.input_tokens, output_tokens=answer.output_tokens)
 
 			# 6. Citations: each [n] marker once, in the order it first appears, from the chunk of block n
+			current_error = PipelineError.UNEXPECTED_FAILED
 			cited_numbers = []
 			for marker in re.findall(r"\[(\d+)\]", generated_ans):
 				number = int(marker)
@@ -209,13 +296,43 @@ class Pipeline:
 					page_numbers=page_numbers
 				))
 
-			response = Response(
+			latency.total_seconds = time.perf_counter() - total_start_time
+			return Response(
+				latency=latency,
 				question_id=qus_id,
 				answer_texts=generated_ans,
 				citations=citations,
-				retrieved_context_texts=retrieved_context_texts
+				retrieved_context_texts=retrieved_context_texts,
+				status=Status(state=STATE_SUCCESSFUL, message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE),
+				model=model
 			)
-			return response
 		except Exception as error:
 			print(f"Pipeline error : {type(error).__name__} : {error}")
-			return Response(question_id=qus_id, answer_texts=default_ans, citations=[], retrieved_context_texts=[])
+			dev_msg = f"{current_error.dev_msg} {type(error).__name__} : {error}"
+			latency.total_seconds = time.perf_counter() - total_start_time
+			return self.make_failed_response(qus_id, current_error, dev_msg, latency, model)
+
+	def make_failed_response(
+		self,
+		qus_id: str,
+		pipeline_error: PipelineError,
+		dev_msg: str,
+		latency: Latency,
+		model: Model
+	) -> Response:
+		"""
+		Input: qus_id, the id of the question; pipeline_error, the member of PipelineError it failed with; dev_msg, the
+		developer text; latency, the times so far; model, the answer LLM and its tokens so far.
+		Output: a failed Response.
+		What it does: builds the Response of a failed question, with the default answer, no citations, no contexts and the
+		member's client message.
+		"""
+		return Response(
+			latency=latency,
+			question_id=qus_id,
+			answer_texts=DEFAULT_ANSWER,
+			citations=[],
+			retrieved_context_texts=[],
+			status=Status(state=STATE_FAILED, message=pipeline_error.message, dev_msg=dev_msg),
+			model=model
+		)

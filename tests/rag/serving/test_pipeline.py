@@ -13,6 +13,8 @@ import pytest
 import yaml
 
 from common import constants
+from common.error_messages import PIPELINE_SUCCESS_DEV_MESSAGE
+from common.error_messages import PipelineError
 from common.args import EmbedderArgs
 from common.args import OllamaArgs
 from common.args import QueryArgs
@@ -21,10 +23,12 @@ from common.args import RetrievalArgs
 from rag.serving import pipeline as pipeline_module
 from rag.serving.context import ContextBuilder
 from rag.serving.pipeline import Pipeline
+from rag.serving.pipeline import PipelineStartupError
 from rag.serving.prompt import PromptBuilder
 from schema.citation import Citation
 from schema.llm import LLMArgs
-from schema.response import Response
+from schema.response import Model
+from schema.response import Status
 from schema.retrieved import Retrieved
 
 
@@ -263,7 +267,9 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             """
             record.events.append("answer")
             record.answer_calls.append(prompt)
-            return types.SimpleNamespace(answer_texts=record.answer_text)
+            return types.SimpleNamespace(
+                answer_texts=record.answer_text, llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7
+            )
 
     monkeypatch.setattr(pipeline_module, "load_chunks", fake_load_chunks)
     monkeypatch.setattr(pipeline_module, "make_embedding_model", fake_make_embedding_model)
@@ -313,29 +319,93 @@ def test_pipeline_loads_the_vectordb_of_a_vectordb_setup(tmp_path, monkeypatch):
     assert record.loaded_faiss == []
 
 
-def test_pipeline_raises_for_an_unknown_dense_index_type(tmp_path, monkeypatch):
+def test_pipeline_raises_a_startup_error_for_an_unknown_dense_index_type(tmp_path, monkeypatch):
     """
     Input: a best setup whose dense index type is neither FAISS nor VECTORDB.
-    Output: ValueError.
-    What it does: checks the pipeline stops instead of running without a dense index.
+    Output: PipelineStartupError.
+    What it does: checks the pipeline stops instead of running without a dense index, naming the dense index type, with
+    the ValueError as the cause.
     """
     record = use_fakes(monkeypatch, tmp_path)
 
-    with pytest.raises(ValueError, match="dense_index_type"):
+    with pytest.raises(PipelineStartupError, match="dense_index_type") as raised:
         Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "OTHER"))
 
+    assert raised.value.pipeline_error == PipelineError.STARTUP_DENSE_INDEX_TYPE
+    assert isinstance(raised.value.__cause__, ValueError)
 
-def test_pipeline_raises_when_the_chunks_are_missing(tmp_path, monkeypatch):
+
+def test_pipeline_raises_a_startup_error_when_the_chunks_are_missing(tmp_path, monkeypatch):
     """
     Input: a load_chunks that finds no saved chunks.
-    Output: FileNotFoundError.
-    What it does: checks the pipeline tells the user to run the build first.
+    Output: PipelineStartupError.
+    What it does: checks the error is named by the chunks, keeps the client message and tells the developer to run the
+    build first.
     """
     record = use_fakes(monkeypatch, tmp_path)
     monkeypatch.setattr(pipeline_module, "load_chunks", lambda chunk_path, chunk_hash: None)
 
-    with pytest.raises(FileNotFoundError, match="build.sh"):
+    with pytest.raises(PipelineStartupError, match="build.sh") as raised:
         Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
+
+    assert raised.value.pipeline_error == PipelineError.STARTUP_CHUNKS
+    assert raised.value.message == PipelineError.STARTUP_CHUNKS.message
+    assert raised.value.dev_msg.startswith(PipelineError.STARTUP_CHUNKS.dev_msg + " FileNotFoundError : ")
+    assert isinstance(raised.value.__cause__, FileNotFoundError)
+
+
+@pytest.mark.parametrize("failing_name, pipeline_error", [
+    ("load_chunks", PipelineError.STARTUP_CHUNKS),
+    ("make_embedding_model", PipelineError.STARTUP_EMBEDDING_MODEL),
+    ("load_bm25_index_from_path", PipelineError.STARTUP_BM25_INDEX),
+    ("load_faiss_index_from_path", PipelineError.STARTUP_DENSE_INDEX),
+    ("QueryTransformation", PipelineError.STARTUP_QUERY_RETRIEVAL),
+    ("Retrieval", PipelineError.STARTUP_QUERY_RETRIEVAL),
+    ("ContextBuilder", PipelineError.STARTUP_UNEXPECTED),
+    ("AnswerGenerator", PipelineError.STARTUP_LLM),
+])
+def test_pipeline_names_a_startup_error_by_the_part_that_failed(tmp_path, monkeypatch, failing_name, pipeline_error):
+    """
+    Input: one loader or layer that raises while the pipeline is built.
+    Output: PipelineStartupError.
+    What it does: checks the error carries the startup member of that part.
+    """
+    record = use_fakes(monkeypatch, tmp_path)
+
+    def build_that_fails(*arguments):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(pipeline_module, failing_name, build_that_fails)
+
+    with pytest.raises(PipelineStartupError) as raised:
+        Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
+
+    assert raised.value.pipeline_error == pipeline_error
+
+
+@pytest.mark.parametrize("missing_file, pipeline_error", [
+    ("config", PipelineError.STARTUP_CONFIG),
+    ("best_setup", PipelineError.STARTUP_BEST_SETUP),
+])
+def test_pipeline_names_a_startup_error_of_a_missing_file(tmp_path, monkeypatch, missing_file, pipeline_error):
+    """
+    Input: a pipeline config path or a best setup path with no file.
+    Output: PipelineStartupError.
+    What it does: checks the error is named by the missing file.
+    """
+    record = use_fakes(monkeypatch, tmp_path)
+    config_path = record.pipeline_config_path
+    best_setup_path = save_best_setup(tmp_path, "FAISS")
+    missing_path = os.path.join(str(tmp_path), "missing")
+    if missing_file == "config":
+        config_path = missing_path
+    else:
+        best_setup_path = missing_path
+
+    with pytest.raises(PipelineStartupError) as raised:
+        Pipeline(config_path, best_setup_path)
+
+    assert raised.value.pipeline_error == pipeline_error
 
 
 def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieval_layer_with_the_setup_folder(tmp_path, monkeypatch):
@@ -415,6 +485,7 @@ def test_invoke_retrieves_each_query_of_a_multi_query_one_at_a_time(tmp_path, mo
     pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS", query_type="multi"))
     queries = [make_query("one", "multi"), make_query("two", "multi"), make_query("three", "multi")]
     record.query_result = (queries, ["hash1", "hash2", "hash3"], ["path1", "path2", "path3"])
+    record.chunk_ids_by_query_text["one"] = ["c1"]
 
     pipeline.invoke("q1", "What is X?")
 
@@ -461,34 +532,115 @@ def test_invoke_does_not_skip_an_i_dont_know_query_of_another_type(tmp_path, mon
     assert len(record.retrieve_calls) == 1
 
 
-def test_invoke_returns_the_default_answer_and_does_not_raise_when_a_step_fails(tmp_path, monkeypatch, capsys):
+def check_failed_response(response, pipeline_error):
     """
-    Input: a query layer that raises, and an answer layer that raises.
+    Input: response, a Response; pipeline_error, the member it should have failed with.
+    Output: nothing.
+    What it does: checks the default answer, the empty lists, the failed state and the client message.
+    """
+    assert response.answer_texts == "I do not know"
+    assert response.citations == []
+    assert response.retrieved_context_texts == []
+    assert response.status.state == "failed"
+    assert response.status.message == pipeline_error.message
+    assert response.status.dev_msg.startswith(pipeline_error.dev_msg)
+
+
+@pytest.mark.parametrize("layer_name, method_name, pipeline_error, reached_steps", [
+    ("query_transformation", "query", PipelineError.QUERY_FAILED, 1),
+    ("retrieval", "retrieve", PipelineError.RETRIEVAL_FAILED, 2),
+    ("context_builder", "context", PipelineError.CONTEXT_FAILED, 3),
+    ("prompt_builder", "prompt", PipelineError.PROMPT_FAILED, 4),
+    ("answer_generator", "answer", PipelineError.ANSWER_FAILED, 5),
+])
+def test_invoke_returns_a_failed_response_and_does_not_raise_when_a_step_fails(
+    tmp_path, monkeypatch, capsys, layer_name, method_name, pipeline_error, reached_steps
+):
+    """
+    Input: one step that raises.
     Output: what invoke returned and printed.
-    What it does: checks invoke never raises: the error is printed and the default answer with no contexts is returned,
-    for a failure in the first step and in the last.
+    What it does: checks invoke never raises, the response is named by the failed step with the error's type and text in
+    the dev message, the reached steps are timed, the failed one included, and the others stay 0.0.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "an answer")
+
+    def step_that_fails(*arguments):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(getattr(pipeline, layer_name), method_name, step_that_fails)
+
+    response = pipeline.invoke("q1", "What is X?")
+
+    check_failed_response(response, pipeline_error)
+    assert response.status.dev_msg == pipeline_error.dev_msg + " RuntimeError : broken"
+    assert "Pipeline error : RuntimeError : broken" in capsys.readouterr().out
+    step_seconds = [
+        response.latency.query_seconds,
+        response.latency.retrieval_seconds,
+        response.latency.context_seconds,
+        response.latency.prompt_seconds,
+        response.latency.answer_seconds,
+    ]
+    for step_index in range(len(step_seconds)):
+        if step_index < reached_steps:
+            assert step_seconds[step_index] > 0.0
+        else:
+            assert step_seconds[step_index] == 0.0
+    assert response.latency.total_seconds >= sum(step_seconds)
+    assert response.model == Model(llm_model="", input_tokens=0, output_tokens=0)
+
+
+@pytest.mark.parametrize("question_id, question", [("q1", "  "), ("", "What is X?")])
+def test_invoke_fails_for_an_empty_question_or_id_without_running_a_step(tmp_path, monkeypatch, question_id, question):
+    """
+    Input: an empty question or an empty id.
+    Output: the Response.
+    What it does: checks the response is named empty question and no layer is called.
     """
     record = use_fakes(monkeypatch, tmp_path)
     pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
 
-    def query_that_fails(question_id, question):
-        raise RuntimeError("ollama is down")
+    response = pipeline.invoke(question_id, question)
 
-    monkeypatch.setattr(pipeline.query_transformation, "query", query_that_fails)
-    returned = pipeline.invoke("q1", "What is X?")
-    assert returned == Response(question_id="q1", answer_texts="I do not know", citations=[], retrieved_context_texts=[])
-    assert "Pipeline error : RuntimeError : ollama is down" in capsys.readouterr().out
+    check_failed_response(response, PipelineError.QUERY_EMPTY)
+    assert record.events == []
+    assert response.latency.query_seconds == 0.0
 
-    record.query_result = ([make_query("What is X?")], ["queryhash"], ["querypath"])
-    monkeypatch.setattr(pipeline.query_transformation, "query", lambda question_id, question: record.query_result)
 
-    def answer_that_fails(prompt):
-        raise TimeoutError("answer timed out")
+@pytest.mark.parametrize("queries", [[], [make_query("What is X?")]])
+def test_invoke_fails_when_nothing_is_retrieved(tmp_path, monkeypatch, queries):
+    """
+    Input: no queries, or one query that finds zero chunks.
+    Output: the Response.
+    What it does: checks the response is named nothing retrieved and no answer is generated.
+    """
+    record = use_fakes(monkeypatch, tmp_path)
+    pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))
+    record.query_result = (queries, ["queryhash"], ["querypath"])
 
-    monkeypatch.setattr(pipeline.answer_generator, "answer", answer_that_fails)
-    returned = pipeline.invoke("q1", "What is X?")
-    assert returned == Response(question_id="q1", answer_texts="I do not know", citations=[], retrieved_context_texts=[])
-    assert "Pipeline error : TimeoutError : answer timed out" in capsys.readouterr().out
+    response = pipeline.invoke("q1", "What is X?")
+
+    check_failed_response(response, PipelineError.NOTHING_RETRIEVED)
+    assert response.status.dev_msg == PipelineError.NOTHING_RETRIEVED.dev_msg
+    assert "answer" not in record.events
+    assert response.latency.context_seconds == 0.0
+
+
+@pytest.mark.parametrize("answer_text", ["It is X. [1]", "I do not know"])
+def test_invoke_returns_a_successful_response_with_the_model_and_latency(tmp_path, monkeypatch, answer_text):
+    """
+    Input: a question that gets an answer, also the answer "I do not know".
+    Output: the Response.
+    What it does: checks the successful state with no client message, the answer LLM with its tokens and the times.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, answer_text)
+
+    response = pipeline.invoke("q1", "What is X?")
+
+    assert response.status == Status(state="successful", message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE)
+    assert response.model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7)
+    assert response.latency.answer_seconds > 0.0
+    assert response.latency.total_seconds >= response.latency.answer_seconds
 
 
 def make_cited_pipeline(monkeypatch, tmp_path, answer_text):
