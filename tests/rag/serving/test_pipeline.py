@@ -20,6 +20,7 @@ from common.args import RetrievalArgs
 from rag.serving import pipeline as pipeline_module
 from rag.serving.context import ContextBuilder
 from rag.serving.pipeline import Pipeline
+from rag.serving.prompt import PromptBuilder
 from schema.retrieved import Retrieved
 
 
@@ -324,7 +325,7 @@ def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieva
         (RetrievalArgs(reranking=False, top_k=3, rerank_top_k=2, cross_encoder_model="fake-cross-encoder"), "out/retrieved")
     ]
     assert isinstance(pipeline.context_builder, ContextBuilder)
-    assert pipeline.prompt is None
+    assert isinstance(pipeline.prompt_builder, PromptBuilder)
     assert pipeline.answer is None
 
 
