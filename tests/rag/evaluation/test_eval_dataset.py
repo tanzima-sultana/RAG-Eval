@@ -192,11 +192,9 @@ def stop_at_generate_path(monkeypatch):
 
 def test_compute_eval_dataset_returns_saved_eval_dataset_without_documents_or_llm(tmp_path, monkeypatch, capsys):
     """
-    Input: a complete eval dataset (metadata, eval dataset and knowledge graph files, matching SHA-256), and a
-    documents_path with no document list.
-    Output: the eval samples and what was printed.
-    What it does: checks a complete eval dataset is returned, no documents are loaded (the missing list would raise)
-    and no LLMProvider is built, so no key or ALLOW_PAID_API is needed.
+    Input: a complete saved eval dataset.
+    Output: the eval samples.
+    What it does: checks it is loaded with no documents and no LLM.
     """
     eval_dataset_args = make_eval_dataset_args()
     output_path = str(tmp_path)

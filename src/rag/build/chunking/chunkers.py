@@ -16,11 +16,9 @@ from schema.file import File
 class Chunker:
 	def __init__(self, embedder_args: EmbedderArgs, chunking_args: ChunkingArgs):
 		"""
-		Input: embedder_args, the shared embedder settings, whose model_name the chunkers use; chunking_args, the
-		chunking settings for one chunk type.
+		Input: embedder_args; chunking_args.
 		Output: nothing.
-		What it does: stores embedder_args and chunking_args. The model and its tokenizer are loaded by the chunking
-		method that runs.
+		What it does: stores the settings.
 		"""
 		self.embedder_args = embedder_args
 		self.chunking_args = chunking_args
@@ -31,9 +29,7 @@ class Chunker:
 		"""
 		Input: none.
 		Output: nothing.
-		What it does: loads the SentenceTransformer model of the embedder, on cuda if it is available, otherwise on cpu,
-		and keeps its tokenizer. The tokenizer counts tokens and gives the position of every token in the text. The
-		model embeds sentences for semantic chunking.
+		What it does: loads the embedding model and its tokenizer.
 		"""
 		device = "cuda" if torch.cuda.is_available() else "cpu"
 		self.model = sentence_transformers.SentenceTransformer(self.embedder_args.model_name, device=device)
@@ -59,11 +55,9 @@ class Chunker:
 
 	def sentence_chunking(self, files: list[File]) -> dict[str, Chunk]:
 		"""
-		Input: files, a list of File.
-		Output: a dict of chunk_id to Chunk for every file.
-		What it does: splits each file's document_texts into sentences with NLTK's Punkt splitter and packs whole
-		sentences into a chunk until the next sentence would go over max_chunk_size tokens. A sentence longer than
-		max_chunk_size is cut into overlapping token windows. Too-short chunks are merged at the end.
+		Input: files.
+		Output: a dict of chunk_id to Chunk.
+		What it does: packs whole sentences into chunks of up to max_chunk_size tokens.
 		"""
 		self.load_model()
 		max_chunk_size = self.chunking_args.max_chunk_size
@@ -117,12 +111,9 @@ class Chunker:
 
 	def semantic_chunking(self, files: list[File]) -> dict[str, Chunk]:
 		"""
-		Input: files, a list of File.
-		Output: a dict of chunk_id to Chunk for every file.
-		What it does: splits each file's document_texts into sentences with NLTK's Punkt splitter, embeds every
-		sentence and starts a new chunk where the cosine distance between a sentence and the one before it is above the
-		SEMANTIC_BREAKPOINT_PERCENTILE percentile of that file's distances. A chunk longer than max_chunk_size is cut
-		into overlapping token windows. Too-short chunks are merged at the end.
+		Input: files.
+		Output: a dict of chunk_id to Chunk.
+		What it does: starts a new chunk where the meaning of neighbouring sentences changes.
 		"""
 		self.load_model()
 		max_chunk_size = self.chunking_args.max_chunk_size
@@ -186,11 +177,9 @@ class Chunker:
 
 	def tokenize_document(self, document_texts: str) -> tuple[list[int], list[int]]:
 		"""
-		Input: document_texts, the text of one document.
-		Output: (token_starts, token_ends): the start and the end position in document_texts of every token, in order.
-		What it does: tokenizes the whole text once, without the start and end special tokens, and reads the position of
-		each token from the fast tokenizer's offset mapping. The positions are exact, so a stretch of the text can be
-		counted and cut by tokens with no decode.
+		Input: document_texts.
+		Output: (token_starts, token_ends).
+		What it does: finds the position of every token in the text.
 		"""
 		encoded = self.tokenizer(document_texts, add_special_tokens=False, return_offsets_mapping=True)
 
@@ -212,12 +201,9 @@ class Chunker:
 
 	def window_spans(self, token_starts: list[int], token_ends: list[int], first_token: int, last_token: int) -> list[tuple[int, int]]:
 		"""
-		Input: token_starts and token_ends, the positions of every token of the document; first_token and last_token,
-		the range of tokens to cut, last_token not included.
-		Output: a list of (start, end) spans in the text, one per window.
-		What it does: slides a window of max_chunk_size tokens over the range, advancing by
-		max_chunk_size - fixed_chunk_overlap tokens each step. It stops as soon as a window reaches the last token, so no
-		extra window holds only tokens already covered by the overlap.
+		Input: token_starts; token_ends; first_token; last_token.
+		Output: a list of (start, end) spans.
+		What it does: cuts a token range into overlapping windows.
 		"""
 		max_chunk_size = self.chunking_args.max_chunk_size
 		step = max_chunk_size - self.chunking_args.fixed_chunk_overlap
@@ -239,12 +225,9 @@ class Chunker:
 
 	def merge_short_spans(self, spans: list[tuple[int, int]], token_starts: list[int]) -> list[tuple[int, int]]:
 		"""
-		Input: spans, one document's chunk spans in order; token_starts, the start position of every token.
-		Output: the spans after merging, in order.
-		What it does: joins a span shorter than min_chunk_size tokens with the next span, as long as the joined span
-		stays at most max_chunk_size tokens. If the last span is still shorter than min_chunk_size, it is joined to the
-		previous span under the same limit. A short span that cannot be joined without going over max_chunk_size is kept
-		as it is. A joined span runs from the start of the first to the end of the last, so it stays an exact slice.
+		Input: spans; token_starts.
+		Output: the merged spans.
+		What it does: joins a too-short span with a neighbour if it still fits max_chunk_size.
 		"""
 		min_chunk_size = self.chunking_args.min_chunk_size
 		max_chunk_size = self.chunking_args.max_chunk_size
@@ -284,12 +267,9 @@ class Chunker:
 
 	def make_chunks(self, file: File, spans: list[tuple[int, int]], token_starts: list[int]) -> dict[str, Chunk]:
 		"""
-		Input: file, the File the spans are from; spans, its chunk spans in order; token_starts, the start position of
-		every token of its document_texts.
+		Input: file; spans; token_starts.
 		Output: a dict of chunk_id to Chunk.
-		What it does: turns each span into a Chunk with id {document_id}_{n}. Its text is the exact slice of
-		document_texts, and its page numbers are the pages whose range the span overlaps, so a chunk across a page break
-		has both. A blank slice is dropped.
+		What it does: turns the spans into chunks with their text and page numbers.
 		"""
 		# 1. Where each page sits in document_texts: the pages' texts are found one after the other, in page order
 		page_ranges = []

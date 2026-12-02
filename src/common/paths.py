@@ -61,11 +61,9 @@ def get_chunking_hash(embedder_args: EmbedderArgs, chunking_args: ChunkingArgs, 
 
 def get_chunk_path(output_path: str, embedder_args: EmbedderArgs, chunking_args: ChunkingArgs) -> str:
 	"""
-	Input: output_path, the dataset's output folder; embedder_args; chunking_args.
+	Input: output_path; embedder_args; chunking_args.
 	Output: {output_path}/chunks/chunks_{hash}
-	What it does: builds the folder that holds the chunks made with these settings, one file per document. The folder is
-	shared by every run with these settings, whatever input files they read. The hash is the first 12 hex characters of
-	the SHA-256 of the embedding provider, the model name and the chunk args, as JSON with sorted keys.
+	What it does: builds the chunk folder, hashed from the embedder and chunk settings.
 	"""
 	hashed_args = {}
 	hashed_args["embedding_provider"] = embedder_args.embedding_provider
@@ -99,11 +97,9 @@ def get_embedding_hash(embedder_args: EmbedderArgs, chunking_hash: str) -> str:
 
 def get_embedding_path(output_path: str, embedder_args: EmbedderArgs, chunking_args: ChunkingArgs) -> str:
 	"""
-	Input: output_path, the dataset's output folder; embedder_args; chunking_args.
+	Input: output_path; embedder_args; chunking_args.
 	Output: {output_path}/embeddings/embeddings_{hash}
-	What it does: builds the folder that holds the embeddings made with these settings, one file per document. The
-	folder is shared by every run with these settings. The hash is the first 12 hex characters of the SHA-256 of the
-	embedding provider, the model name and the chunk args, as JSON with sorted keys.
+	What it does: builds the embedding folder, hashed from the embedder and chunk settings.
 	"""
 	hashed_args = {}
 	hashed_args["embedding_provider"] = embedder_args.embedding_provider
@@ -121,11 +117,9 @@ def get_embedding_path(output_path: str, embedder_args: EmbedderArgs, chunking_a
 # ------ Indexing
 def get_faiss_hash(faiss_type: str, faiss_args: FaissIVFArgs | FaissHNSWArgs | None, embedding_hash: str) -> str:
 	"""
-	Input: faiss_type, one of faiss_types; faiss_args, the FaissIVFArgs of faiss_ivf, the FaissHNSWArgs of faiss_hnsw, or
-	None for faiss_flatip; embedding_hash, from embedding.
-	Output: the first 12 hex characters of the SHA-256 of the embedding hash, the FAISS type and that type's settings
-	(ivf_nlist_multiplier, or hnsw_m and hnsw_ef_construction), as JSON with sorted keys.
-	What it does: names one FAISS index. It changes when the embeddings or that index's settings change.
+	Input: faiss_type; faiss_args; embedding_hash.
+	Output: a 12-character hash.
+	What it does: names one FAISS index from its embeddings and settings.
 	"""
 	hashed_args = {}
 	hashed_args["embedding_hash"] = embedding_hash
@@ -156,11 +150,9 @@ def get_faiss_index_path(output_path: str, faiss_type: str, faiss_hash: str) -> 
 
 def get_bm25_hash(bm25_args: Bm25IndexingArgs, chunking_hash: str) -> str:
 	"""
-	Input: bm25_args, the BM25 indexing settings; chunking_hash, from chunking.
-	Output: the first 12 hex characters of the SHA-256 of the chunking hash, bm25_k1, bm25_b and bm25_tokenizer, as JSON
-	with sorted keys.
-	What it does: names the BM25 index. It changes when the chunks or a BM25 setting change. BM25 reads only the chunk
-	texts, so the embedding hash is not part of it.
+	Input: bm25_args; chunking_hash.
+	Output: a 12-character hash.
+	What it does: names the BM25 index from its chunks and settings.
 	"""
 	hashed_args = {}
 	hashed_args["chunking_hash"] = chunking_hash
@@ -184,12 +176,9 @@ def get_bm25_index_path(output_path: str, bm25_hash: str) -> str:
 # ------ Vector DB
 def get_vectordb_hash(output_path: str, vectordb_type: str, embedding_hash: str) -> str:
 	"""
-	Input: output_path, the dataset's output folder ({root}/{dataset_name}); vectordb_type, e.g. qdrant; embedding_hash,
-	from embedding.
-	Output: the first 12 hex characters of the SHA-256 of the root folder name, the dataset name, the vector DB type and
-	the embedding hash, as JSON with sorted keys.
-	What it does: names one vector DB collection. The root folder name keeps a temp/ run and an outputs/ run of the same
-	dataset in separate collections.
+	Input: output_path; vectordb_type; embedding_hash.
+	Output: a 12-character hash.
+	What it does: names one vector DB collection from the root folder, dataset, type and embeddings.
 	"""
 	normalized_output_path = os.path.normpath(output_path)
 	dataset_name = os.path.basename(normalized_output_path)
@@ -236,12 +225,9 @@ def get_build_hash(ingestion_hash: str, chunking_hash: str, embedding_hash: str,
 
 def get_build_manifest_path(output_path: str, dataset_name: str, dataset_size: int, build_hashes: list[str]) -> str:
 	"""
-	Input: output_path, the dataset's output folder; dataset_name; dataset_size; build_hashes, the build hash of every
-	setup of the run, in the order they were built.
-	Output: {output_path}/build/{dataset_name}_{dataset_size}_{hash}.json
-	What it does: builds the file the build saves its manifests to. The hash is the first 12 hex characters of the
-	SHA-256 of the list of build hashes, so the file name tells the dataset and its size and changes when the set of
-	setups changes.
+	Input: output_path; dataset_name; dataset_size; build_hashes.
+	Output: the build manifest file path.
+	What it does: names the file from the dataset, its size and a hash of the build hashes.
 	"""
 	build_hashes_json = json.dumps(build_hashes)
 	manifests_hash = hashlib.sha256(build_hashes_json.encode("utf-8")).hexdigest()[:12]
@@ -315,12 +301,9 @@ def get_eval_dataset_kg_path(output_path: str, eval_dataset_args: EvalDatasetArg
 # ------ Query transformation
 def get_query_hash(query_args: QueryArgs, query_text: str) -> str:
 	"""
-	Input: query_args, the settings of one query type; query_text, the text the query is looked up by: the question
-	for original, rewritten and hyde, one phrasing for multi.
-	Output: the first 12 hex characters of the SHA-256 of the text and the settings that shape the query.
-	What it does: hashes the text, the query type, the query LLM's model and max_tokens, n_multi_qus and the Ollama
-	context length, as JSON with sorted keys. The LLM timeout and the split settings are left out, since they do not
-	change the query.
+	Input: query_args; query_text.
+	Output: a 12-character hash.
+	What it does: hashes the query text and the settings that shape the query.
 	"""
 	hashed_args = {}
 	hashed_args["query_text"] = query_text
@@ -346,11 +329,9 @@ def get_query_file_path(query_output_path: str, query_hash: str) -> str:
 # ------ Retrieval
 def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_hash: str) -> str:
 	"""
-	Input: build_hash, the hash of the build setup searched; retrieval_args, the retrieval settings; query_hash, the
-	hash of the query searched with.
-	Output: the first 12 hex characters of the SHA-256 of these.
-	What it does: hashes the build hash, the query hash, reranking, top_k and, only with reranking, rerank_top_k and the
-	cross-encoder model, as JSON with sorted keys.
+	Input: build_hash; retrieval_args; query_hash.
+	Output: a 12-character hash.
+	What it does: hashes the build, the query and the retrieval settings.
 	"""
 	hashed_args = {}
 	hashed_args["build_hash"] = build_hash
@@ -377,12 +358,9 @@ def get_retrieved_file_path(retrieved_output_path: str, retrieved_hash: str) -> 
 # ------ Setup
 def get_setup_hash(build_hash: str, query_args: QueryArgs, retrieval_args: RetrievalArgs) -> str:
 	"""
-	Input: build_hash, the hash of the build setup searched; query_args, the settings of the query type; retrieval_args,
-	the retrieval settings.
-	Output: the first 12 hex characters of the SHA-256 of these.
-	What it does: hashes the build hash, the query type, the query LLM's model, max_tokens and Ollama context length,
-	n_multi_qus, reranking, top_k and, only with reranking, rerank_top_k and the cross-encoder model, as JSON with
-	sorted keys. The query text is left out, so every query of one setup has the same setup hash.
+	Input: build_hash; query_args; retrieval_args.
+	Output: a 12-character hash.
+	What it does: hashes the settings of one setup, without the query text.
 	"""
 	hashed_args = {}
 	hashed_args["build_hash"] = build_hash

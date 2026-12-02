@@ -21,12 +21,9 @@ from schema.retrieved import Retrieved
 class Retrieval:
 	def __init__(self, retrieval_args: RetrievalArgs, retrieved_output_path: str, retrieval_benchmark_args: RetrievalBenchmarkArgs | None = None):
 		"""
-		Input: retrieval_args, the retrieval settings of one reranking value; retrieved_output_path, the one folder every
-		retrieved result is saved in; retrieval_benchmark_args, the benchmark's retrieval settings, None when the layer
-		is not run by the benchmark, as in the API.
+		Input: retrieval_args; retrieved_output_path; retrieval_benchmark_args.
 		Output: nothing.
-		What it does: stores them, validates the settings, creates the folder, then builds the cross-encoder reranker
-		once, only with reranking, so every query reuses it.
+		What it does: validates the settings and builds the reranker once.
 		"""
 		self.retrieval_args = retrieval_args
 		self.retrieved_output_path = retrieved_output_path
@@ -77,14 +74,9 @@ class Retrieval:
 		dense_index_type: str
 	) -> tuple[Retrieved, str, str]:
 		"""
-		Input: query, one Query; query_hash, its hash from the query layer; build_hash, the build setup searched; chunks,
-		a dict of chunk_id to Chunk of that setup; embedding_model, the embedding model of the build manifest;
-		bm25_index, the BM25 index; dense_index, the FaissIndex or VectorDb; dense_index_type, its type.
-		Output: (Retrieved, hash, path) of the query.
-		What it does: checks the input and that the embedding model has the same model name as the one in the dense
-		index, loads the saved result if there is one, otherwise searches the hybrid retriever with the query text and
-		keeps the first top_k chunks, then with reranking reranks them against the original question and keeps the best
-		rerank_top_k, and saves and returns the result.
+		Input: query; its hash; build_hash; chunks; embedding_model; the indexes.
+		Output: (Retrieved, hash, path).
+		What it does: loads the saved result, or searches, reranks if on, and saves it.
 		"""
 		# 1. Validate the input
 		if query.transformed_query.strip() == "":

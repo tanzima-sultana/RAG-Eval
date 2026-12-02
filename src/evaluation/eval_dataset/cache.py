@@ -62,12 +62,9 @@ def save_eval_dataset_metadata(eval_dataset_metadata_path: str, eval_dataset_met
 
 def is_eval_dataset_complete(output_path: str, eval_dataset_args: EvalDatasetArgs, ollama_args: OllamaArgs) -> bool:
 	"""
-	Input: output_path, the dataset's output folder; eval_dataset_args, the eval dataset settings; ollama_args, the
-	Ollama settings.
-	Output: True if the eval dataset of these args was generated and is unchanged, else False.
-	What it does: looks for eval_dataset_{hash}_metadata.json, checks the eval dataset and knowledge graph files
-	exist, and checks the eval dataset file's SHA-256 matches the content_hash in the metadata. Prints the first
-	thing missing or changed.
+	Input: output_path; eval_dataset_args; ollama_args.
+	Output: True or False.
+	What it does: checks the saved eval dataset of these args is complete and unchanged.
 	"""
 	# 1. The metadata of an eval dataset with these args
 	eval_dataset_metadata_path = paths.get_eval_dataset_metadata_path(output_path, eval_dataset_args, ollama_args)

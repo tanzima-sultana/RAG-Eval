@@ -490,11 +490,9 @@ def test_pipeline_names_a_startup_error_of_a_missing_file(tmp_path, monkeypatch,
 
 def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieval_layer_with_the_setup_folder(tmp_path, monkeypatch):
     """
-    Input: a config with query_output_path "config/queries" and a setup with its own query and retrieved folders.
+    Input: a config and a setup with their own folders.
     Output: how the layers were built.
-    What it does: checks the query layer gets the config's query folder, not the setup's, the retrieval layer gets
-    the setup's retrieved folder, with the args rebuilt from the setup file, and the answer layer gets the answer LLM
-    args, the Ollama args and the cache folder of the config.
+    What it does: checks each layer gets the right folder and settings.
     """
     record = use_fakes(monkeypatch, tmp_path, query_output_path="config/queries")
 
@@ -528,11 +526,9 @@ def test_pipeline_builds_the_query_layer_with_the_config_folder_and_the_retrieva
 
 def test_invoke_makes_the_queries_first_and_then_retrieves_each_query(tmp_path, monkeypatch):
     """
-    Input: one question that the query layer turns into one query.
-    Output: what the query layer and retrieval were given, and what invoke returned.
-    What it does: checks the query layer is called first with the question, retrieval is called once with the query and
-    everything the pipeline loaded, then the answer layer is called once with a prompt that holds the question, and
-    the answer text and the texts of the retrieved chunks are returned.
+    Input: one question with one query.
+    Output: the layer calls and the Response.
+    What it does: checks the layers run in order with the right inputs.
     """
     record = use_fakes(monkeypatch, tmp_path)
     pipeline = Pipeline(record.pipeline_config_path, save_best_setup(tmp_path, "FAISS"))

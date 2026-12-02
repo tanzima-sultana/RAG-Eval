@@ -6,11 +6,9 @@ from schema.file import File
 
 def save_files(processed_data_path: str, new_files: list[File], document_ids: list[str], ingestion_hash: str) -> None:
 	"""
-	Input: processed_data_path; new_files, the files this run parsed; document_ids, the document ids of every file of
-	this run, parsed or loaded from the cache, in order; ingestion_hash, the hash of the input files of this run.
+	Input: processed_data_path; new_files; document_ids; ingestion_hash.
 	Output: nothing.
-	What it does: saves each new file to {document_id}.json, then saves the list of document ids to
-	doc_ids_{ingestion_hash}.json. The files loaded from the cache are already saved.
+	What it does: saves the new files and the list of document ids.
 	"""
 	os.makedirs(processed_data_path, exist_ok=True)
 

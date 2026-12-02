@@ -83,12 +83,9 @@ def make_failure_safe_custom_filter(node_filter: LLMBasedNodeFilter, failures: l
 
 def apply_transforms_dropping_failed_nodes(knowledge_graph: KnowledgeGraph, transforms: list, kg_path: str) -> KnowledgeGraph:
 	"""
-	Input: knowledge_graph, the graph of sampled document nodes; transforms, the RAGAS default transforms; kg_path,
-	the knowledge graph file.
+	Input: knowledge_graph; transforms; kg_path.
 	Output: the transformed knowledge graph.
-	What it does: applies the transforms one step at a time. A node whose LLM reply did not finish is dropped after the
-	step, with a document's chunks. The graph is saved after every step to {kg_path}.partial, with the steps done in
-	{kg_path}.partial_steps.json, so a stopped run goes on from the last saved step.
+	What it does: applies the transforms step by step, drops failed nodes and saves progress.
 	"""
 	partial_kg_path = kg_path + ".partial"
 	partial_steps_path = kg_path + ".partial_steps.json"

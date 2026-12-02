@@ -9,9 +9,9 @@ inputs:
 query:
   n_multi_qus: 3                                    # Phrasings the query LLM writes for each eval question
   query_types: [original, rewritten, multi, hyde]             # Extra query types: any of rewritten, multi, hyde. Original is always made; [] for original only
-  query_split: false                                 # true to split the queries into val and test, false to use all of them as both
-  val_queries_percentage: 80                             
-  test_queries_percentage: 20                        
+  query_split: true                                  # true to split the queries into val and test, false to use all of them as both
+  val_queries_percentage: 75                             
+  test_queries_percentage: 25                        
 
 # 3. The query LLM
 query_llm:
@@ -30,7 +30,7 @@ retrieval:
 
 # 5. Setup
 setup:
-  n_top_setups: 3
+  n_top_setups: 1
 
 # 6. The LLM that judges the answers
 answer_eval_llm:

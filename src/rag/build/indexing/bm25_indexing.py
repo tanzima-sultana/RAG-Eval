@@ -57,11 +57,9 @@ def load_bm25_index(bm25_index_path: str, chunk_ids: list[str]) -> BM25Retriever
 
 def load_saved_bm25_index(chunks: dict[str, Chunk], index_folder: str) -> Bm25Index:
 	"""
-	Input: chunks, a dict of chunk_id to Chunk, the chunks the index must hold; index_folder, the index folder from the
-	build manifest.
+	Input: chunks; index_folder.
 	Output: a Bm25Index.
-	What it does: loads the BM25 index the build saved, and raises FileNotFoundError if it is not saved or holds
-	different chunks. It never builds.
+	What it does: loads the saved BM25 index. Raises FileNotFoundError if missing or of other chunks.
 	"""
 	chunk_ids = []
 	for chunk_id in chunks:

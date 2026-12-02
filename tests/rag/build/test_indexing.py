@@ -1,9 +1,7 @@
 """
 test_indexing.py
 
-Tests for rag.build.indexing.indexing (the Indexing entry class). HuggingFaceEmbeddings is replaced with a fake, so no
-model is downloaded. The indexing of each kind is tested in test_faiss_indexing.py, test_bm25_indexing.py and
-test_indexing_vectordb.py.
+Tests for the Indexing entry class, with fake embeddings so no model is downloaded.
 """
 
 import pytest

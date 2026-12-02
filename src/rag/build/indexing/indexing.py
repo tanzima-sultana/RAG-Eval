@@ -20,13 +20,9 @@ class Indexing:
 		embedding_hash: str
 	):
 		"""
-		Input: embedder_args, the shared embedder settings; bm25_args, the BM25 settings; faiss_types, the FAISS types to
-		build, which may be empty; vectordb_types, the vector DB types to build, which may be empty; qdrant_args, the
-		Qdrant settings, None when vectordb_types is empty; chunking_hash, from chunking; embedding_hash, from embedding.
+		Input: embedder_args; bm25_args; faiss and vector DB types; qdrant_args; chunking_hash; embedding_hash.
 		Output: nothing.
-		What it does: stores the inputs and validates them. BM25 is always set up. The FAISS indexing and the vector DB
-		indexing are set up only when faiss_types or vectordb_types is not empty. The embedding model, which the FAISS
-		and vector DB stores use to embed queries, is loaded only then, once, and shared.
+		What it does: validates the settings and sets up each kind of indexing.
 		"""
 		self.embedder_args = embedder_args
 		self.bm25_args = bm25_args
@@ -54,9 +50,7 @@ class Indexing:
 		"""
 		Input: none.
 		Output: nothing.
-		What it does: raises ValueError if the embedding provider, a FAISS type or a vector DB type is not supported, if
-		faiss_types and vectordb_types are both empty, or if vectordb_types is not empty and qdrant_args is None. The
-		settings of each kind are checked by its own class.
+		What it does: raises ValueError for an unsupported or missing indexing setting.
 		"""
 		if self.embedder_args.embedding_provider != constants.HUGGINGFACE_EMBEDDING:
 			raise ValueError(

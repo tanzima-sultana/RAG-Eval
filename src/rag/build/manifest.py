@@ -33,11 +33,9 @@ def make_build_manifest(
 	vectordb_entry: VectorDbEntry | None
 ) -> BuildManifest:
 	"""
-	Input: dataset_name; dataset_size; the ingestion, chunk, embedding and BM25 entries and the embedder args that every
-	setup has; faiss_entry or vectordb_entry, the one this setup has, and None for the other.
-	Output: the BuildManifest of one setup.
-	What it does: works out the build hash of the setup from the hashes of all its entries, with "" for the index entry
-	that is None, and puts everything into one BuildManifest.
+	Input: dataset name and size; the build entries of one setup.
+	Output: a BuildManifest.
+	What it does: builds the manifest of one setup with its build hash.
 	"""
 	faiss_hash = ""
 	if faiss_entry is not None:
@@ -73,12 +71,9 @@ def make_build_manifest(
 
 def save_build_manifests(manifests: list[BuildManifest], output_path: str, dataset_name: str, dataset_size: int) -> str:
 	"""
-	Input: manifests, the BuildManifest of every setup of the run, in the order they were built; output_path, the
-	dataset's output folder; dataset_name; dataset_size.
-	Output: the path of the file the manifests were saved to.
-	What it does: saves the list of manifests as JSON to the file get_build_manifest_path names. It writes to a temporary
-	file first and then moves it into place, so a crash never leaves a half-written file. A file with the same name is
-	overwritten.
+	Input: manifests; output_path; dataset_name; dataset_size.
+	Output: the saved file path.
+	What it does: saves the build manifests as JSON.
 	"""
 	build_hashes = []
 	manifest_dicts = []

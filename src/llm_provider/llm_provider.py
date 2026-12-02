@@ -66,11 +66,9 @@ class TokenCounter(BaseCallbackHandler):
 class LLMProvider:
 	def __init__(self, llm_args: LLMArgs, ollama_args: OllamaArgs):
 		"""
-		Input: llm_args, the LLM settings of one layer; ollama_args, the Ollama settings, used only for an Ollama model.
+		Input: llm_args; ollama_args.
 		Output: nothing.
-		What it does: validates the settings, so a paid model is never built without ALLOW_PAID_API=1, and builds a
-		LangChain ChatLiteLLM for the model with a token counter attached. An Ollama model also gets the server URL
-		and context length from ollama_args.
+		What it does: validates the settings and builds the chat model with a token counter.
 		"""
 		validate_llm(llm_args, ollama_args)
 
@@ -98,11 +96,9 @@ class LLMProvider:
 
 	def generate(self, system_prompt: str, user_prompt: str) -> LLMResponse:
 		"""
-		Input: system_prompt, the instructions ("" for none); user_prompt, the text sent to the model.
-		Output: an LLMResponse with the reply text and the tokens of this call. The tokens are 0 when the reply was read
-		from the LLM cache, since no call was made.
-		What it does: sends the prompts to the model and returns its reply. A reply from the LLM cache is told apart by
-		the token counter, which counts only real calls: if its call count did not go up, the reply came from the cache.
+		Input: system_prompt; user_prompt.
+		Output: an LLMResponse.
+		What it does: asks the model once. Tokens are 0 for a cached reply.
 		"""
 		messages = []
 		if system_prompt != "":
@@ -129,12 +125,9 @@ class LLMProvider:
 
 	def generate_batch(self, prompts: list[tuple[str, str]]) -> list[LLMResponse]:
 		"""
-		Input: prompts, a list of (system_prompt, user_prompt) pairs; a system prompt of "" means none.
-		Output: one LLMResponse per pair, in the same order.
-		What it does: sends all the prompts to the model in one LangChain batch call and returns the replies in order. The
-		tokens of each reply are those of its call. They are 0 when no call was made in the batch, since every reply came
-		from the LLM cache. When only some replies came from the cache, the tokens of those replies are still reported, but
-		the totals of compute_cost stay exact, since the token counter counts only real calls.
+		Input: prompts, a list of (system_prompt, user_prompt).
+		Output: one LLMResponse per prompt.
+		What it does: sends all the prompts in one batch.
 		"""
 		messages_list = []
 		for system_prompt, user_prompt in prompts:

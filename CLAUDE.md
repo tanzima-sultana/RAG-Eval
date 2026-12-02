@@ -21,6 +21,7 @@ Always remember these before any task that is answering question or code impleme
 - Name functions and variables descriptively enough that control flow is readable without comments.
 - Standard library only. Do not add a third-party dependency without asking the user first.
 - Write explicit comments for each method. Write what input it takes, what output it produces and what it does in plain simple manner.
+- Every docstring is brief, with input, output and what the method does in a line or so each. Never write long explanations in them.
 - Keep each flow readable top to bottom in one method. When a class handles several variants (e.g. fixed / sentence / semantic), give each variant its own method containing its whole flow, instead of one shared method that branches on the variant.
 - Do not create a helper method for one or two lines of code. Inline it where it is used. Only extract a helper when the same logic of several lines is needed in more than one place.
 - Avoid branching on the same condition in several methods. Decide once (e.g. in the entry method) and call the matching method.

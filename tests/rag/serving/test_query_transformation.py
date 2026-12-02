@@ -259,11 +259,9 @@ def test_constructor_attaches_no_cache_for_original(fake_query_llm, tmp_path):
 
 def make_mocked_chat_model(cache, mock_reply, max_tokens=100, num_ctx=32768, api_base="http://localhost:11434"):
     """
-    Input: cache, the QueryLLMCache; mock_reply, the reply LiteLLM gives without calling any LLM; and the settings
-    the cache key adds.
-    Output: a LangChain ChatLiteLLM with the cache attached.
-    What it does: builds the same kind of chat model LLMProvider builds, with LiteLLM's mock_response, so no LLM is
-    called.
+    Input: cache; mock_reply; cache key settings.
+    Output: a ChatLiteLLM with the cache.
+    What it does: builds a chat model that calls no LLM.
     """
     chat_model = ChatLiteLLM(
         model="ollama_chat/llama3.1:8b",

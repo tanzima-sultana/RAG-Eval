@@ -69,11 +69,9 @@ Answer: {answer}"""
 class AnswerEvalLLMCache(SQLiteCache):
 	def __init__(self, database_path: str, settings_key: str):
 		"""
-		Input: database_path, the SQLite file the judge LLM's replies are saved in; settings_key, the judge LLM settings
-		LangChain leaves out of its cache key (max_tokens, the Ollama context length and the Ollama URL), as one string.
+		Input: database_path; settings_key.
 		Output: nothing.
-		What it does: opens the LangChain SQLite LLM cache on the file, creating its table if needed, and stores the
-		file path and settings_key. Each reply is saved under (prompt, LangChain's llm string + settings_key).
+		What it does: opens the judge LLM's SQLite reply cache.
 		"""
 		super().__init__(database_path=database_path)
 		self.database_path = database_path
@@ -81,11 +79,9 @@ class AnswerEvalLLMCache(SQLiteCache):
 
 	def lookup(self, prompt: str, llm_string: str) -> list[ChatGeneration] | None:
 		"""
-		Input: prompt, the prompt LangChain sends to the judge LLM; llm_string, LangChain's string of the LLM settings.
-		Output: the saved replies of this prompt and settings, or None if none is saved.
-		What it does: reads the saved rows from the SQLite file and turns each back into a ChatGeneration with
-		LangChain's loads, naming the allowed classes explicitly, so no warning is raised and future LangChain versions
-		still read them.
+		Input: prompt; llm_string.
+		Output: the saved replies, or None.
+		What it does: reads the judge LLM's saved replies.
 		"""
 		connection = sqlite3.connect(self.database_path)
 		try:
@@ -106,11 +102,9 @@ class AnswerEvalLLMCache(SQLiteCache):
 
 	def update(self, prompt: str, llm_string: str, return_val: list[ChatGeneration]) -> None:
 		"""
-		Input: prompt, the prompt LangChain sent to the judge LLM; llm_string, LangChain's string of the LLM settings;
-		return_val, the judge LLM's replies.
+		Input: prompt; llm_string; return_val.
 		Output: nothing.
-		What it does: turns LiteLLM's Usage object in each reply's token_usage into a plain dict, on a copy of the
-		reply, since LangChain cannot save it, and saves the replies under (prompt, llm_string + settings_key).
+		What it does: saves the judge LLM's replies in a form LangChain can store.
 		"""
 		cleaned_generations = []
 		for generation in return_val:
@@ -128,13 +122,9 @@ class AnswerEvalLLMCache(SQLiteCache):
 class AnswerEvaluation:
 	def __init__(self, llm_args: LLMArgs, ollama_args: OllamaArgs, answer_eval_output_path: str):
 		"""
-		Input: llm_args, the judge LLM settings; ollama_args, the Ollama settings, used only for an Ollama model;
-		answer_eval_output_path, the folder the judge LLM's replies are cached in, used as given.
+		Input: llm_args; ollama_args; answer_eval_output_path.
 		Output: nothing.
-		What it does: stores them, creates the folder, then builds the judge LLM once, so every answer reuses it.
-		LLMProvider validates it, so a paid model needs ALLOW_PAID_API=1. The judge LLM gets a LangChain SQLite LLM cache
-		in answer_eval_output_path, so each of its replies is made once and read back on later runs. LangChain's key
-		leaves out max_tokens, the Ollama context length and the Ollama URL, so they are added to it.
+		What it does: builds the judge LLM and its reply cache once.
 		"""
 		self.llm_args = llm_args
 		self.ollama_args = ollama_args
@@ -161,15 +151,9 @@ class AnswerEvaluation:
 		retrieved_contexts_by_eval_sample_id: dict[str, list[str]]
 	) -> list[AnswerEval]:
 		"""
-		Input: eval_samples, the eval samples that were answered; answers_by_eval_sample_id, the answer text of each eval
-		sample id; retrieved_contexts_by_eval_sample_id, the retrieved chunk texts of each eval sample id.
-		Output: one AnswerEval per eval sample, in the order of eval_samples.
-		What it does: looks up the answer and the retrieved contexts of each eval sample by its id, and raises ValueError
-		naming an id that is missing from either dict, before anything is judged. For each eval sample and each metric it
-		builds one prompt pair, the metric's system prompt and the shared user prompt, sends all the pairs in one batch
-		call, and matches each reply back to its eval sample id and metric name. A reply that is not valid JSON with a
-		score from 0 to 1 gives that metric a score of 0, and the problem is printed. It then prints the judge LLM's
-		calls, tokens and cost.
+		Input: eval_samples; answers and retrieved contexts by eval sample id.
+		Output: one AnswerEval per eval sample.
+		What it does: judges every answer on each metric in one batch. An unreadable reply scores 0.
 		"""
 		# 1. Look up the answer and the contexts of each eval sample by its id
 		for eval_sample in eval_samples:

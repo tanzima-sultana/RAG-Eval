@@ -9,13 +9,9 @@ from schema.setup import SetupScore
 
 def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, dataset_name: str) -> list[str]:
 	"""
-	Input: setups, one Setup per query, each holding the retrieved eval of that query; n_top_setups, the number of
-	setups to keep; output_path, the root output folder; dataset_name.
-	Output: the paths of the files of the best n_top_setups setups, best first.
-	What it does: groups the entries by setup hash, takes the mean hit, recall, MRR and nDCG of each group over its
-	entries, ranks the groups by mean recall and then mean MRR, prints the ranking, saves each top setup to its own file
-	{output_path}/{dataset_name}/setup/{setup_hash}.json, through a temporary file, and returns the paths of those files.
-	A file holds the dataset name, the setup without its per-query retrieved eval, its mean scores and its rank.
+	Input: setups; n_top_setups; output_path; dataset_name.
+	Output: the file paths of the best setups, best first.
+	What it does: ranks the setups by mean recall then MRR and saves the top ones.
 	"""
 	if n_top_setups < 1:
 		raise ValueError(f"n_top_setups ({n_top_setups}) must be at least 1.")

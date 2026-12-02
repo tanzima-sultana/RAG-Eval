@@ -9,13 +9,9 @@ from schema.retrieved_eval import RetrievedEval
 class RetrievalEvaluation:
 	def evaluate(self, retrieved: Retrieved, eval_sample: EvalSample) -> RetrievedEval:
 		"""
-		Input: retrieved, one Retrieved; eval_sample, the eval question it was retrieved for.
-		Output: the one RetrievedEval of the retrieved, at chunk level.
-		What it does: a chunk is relevant if its document is one of the eval sample's docs and at least
-		CHUNK_CONTEXT_OVERLAP_THRESHOLD of its words are in one of the context passages. Goes over the chunks best
-		first and works out hit, precision, recall, MRR, nDCG and the rank of the first relevant chunk. k is
-		rerank_top_k with reranking, otherwise top_k, and missing chunks count as not relevant. Recall is the share of
-		context passages found.
+		Input: retrieved; eval_sample.
+		Output: a RetrievedEval.
+		What it does: scores one retrieved result at chunk level: hit, precision, recall, MRR and nDCG.
 		"""
 		# 1. The number of chunks the retrieval was asked for
 		k = retrieved.top_k

@@ -158,11 +158,9 @@ def test_evaluate_sends_one_prompt_per_sample_and_metric_in_one_batch(fake_judge
 
 def test_evaluate_matches_the_scores_to_the_ids_whatever_order_the_dicts_are_filled(fake_judge_llm, tmp_path):
     """
-    Input: two eval samples whose answer and context dicts are filled in the opposite order, with a different reply for
-    each metric of the first.
+    Input: two eval samples with dicts filled in opposite order.
     Output: the AnswerEvals.
-    What it does: checks each AnswerEval holds the scores of its own id, in the metric order, and the list is in the
-    order of the eval samples.
+    What it does: checks each score goes to the right id.
     """
     answer_evaluation = make_evaluation(tmp_path)
     eval_samples = [make_eval_sample("e0", "Who?"), make_eval_sample("e1", "When?")]

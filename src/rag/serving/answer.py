@@ -16,11 +16,9 @@ from schema.prompt import Prompt
 class AnswerLLMCache(SQLiteCache):
 	def __init__(self, database_path: str, settings_key: str):
 		"""
-		Input: database_path, the SQLite file the answer LLM's replies are saved in; settings_key, the answer LLM settings
-		LangChain leaves out of its cache key (max_tokens, the Ollama context length and the Ollama URL), as one string.
+		Input: database_path; settings_key.
 		Output: nothing.
-		What it does: opens the LangChain SQLite LLM cache on the file, creating its table if needed, and stores the
-		file path and settings_key. Each reply is saved under (prompt, LangChain's llm string + settings_key).
+		What it does: opens the answer LLM's SQLite reply cache.
 		"""
 		super().__init__(database_path=database_path)
 		self.database_path = database_path
@@ -28,11 +26,9 @@ class AnswerLLMCache(SQLiteCache):
 
 	def lookup(self, prompt: str, llm_string: str) -> list[ChatGeneration] | None:
 		"""
-		Input: prompt, the prompt LangChain sends to the answer LLM; llm_string, LangChain's string of the LLM settings.
-		Output: the saved replies of this prompt and settings, or None if none is saved.
-		What it does: reads the saved rows from the SQLite file and turns each back into a ChatGeneration with
-		LangChain's loads, naming the allowed classes explicitly, so no warning is raised and future LangChain versions
-		still read them.
+		Input: prompt; llm_string.
+		Output: the saved replies, or None.
+		What it does: reads the answer LLM's saved replies.
 		"""
 		connection = sqlite3.connect(self.database_path)
 		try:
@@ -53,11 +49,9 @@ class AnswerLLMCache(SQLiteCache):
 
 	def update(self, prompt: str, llm_string: str, return_val: list[ChatGeneration]) -> None:
 		"""
-		Input: prompt, the prompt LangChain sent to the answer LLM; llm_string, LangChain's string of the LLM settings;
-		return_val, the answer LLM's replies.
+		Input: prompt; llm_string; return_val.
 		Output: nothing.
-		What it does: turns LiteLLM's Usage object in each reply's token_usage into a plain dict, on a copy of the
-		reply, since LangChain cannot save it, and saves the replies under (prompt, llm_string + settings_key).
+		What it does: saves the answer LLM's replies in a form LangChain can store.
 		"""
 		cleaned_generations = []
 		for generation in return_val:
@@ -75,13 +69,9 @@ class AnswerLLMCache(SQLiteCache):
 class AnswerGenerator:
 	def __init__(self, llm_args: LLMArgs, ollama_args: OllamaArgs, answer_output_path: str):
 		"""
-		Input: llm_args, the answer LLM settings; ollama_args, the Ollama settings, used only for an Ollama model;
-		answer_output_path, the folder the answer LLM's replies are cached in, used as given.
+		Input: llm_args; ollama_args; answer_output_path.
 		Output: nothing.
-		What it does: stores them, creates the folder, then builds the answer LLM once, so every question reuses it.
-		LLMProvider validates it, so a paid model needs ALLOW_PAID_API=1. The answer LLM gets a LangChain SQLite LLM cache
-		in answer_output_path, so each of its replies is made once and read back on later runs. LangChain's key leaves
-		out max_tokens, the Ollama context length and the Ollama URL, so they are added to it.
+		What it does: builds the answer LLM and its reply cache once.
 		"""
 		self.llm_args = llm_args
 		self.ollama_args = ollama_args

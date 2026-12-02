@@ -8,13 +8,9 @@ from schema.embed import Embedded
 
 def save_embeddings(embedding_path: str, new_embeddings: dict[str, Embedded], document_ids: list[str], embedding_hash: str) -> None:
 	"""
-	Input: embedding_path; new_embeddings, a dict of chunk_id to Embedded for the documents this run embedded;
-	document_ids, the document ids of every document of this run, embedded or loaded from the cache, in order;
-	embedding_hash, the hash of this embedding run.
+	Input: embedding_path; new_embeddings; document_ids; embedding_hash.
 	Output: nothing.
-	What it does: groups the new embeddings by their document, which is the part of the chunk id before the first "_",
-	saves each document's chunk ids, vectors and normalized flags to {document_id}.npz, then saves the list of document
-	ids to doc_ids_{embedding_hash}.json. The documents loaded from the cache are already saved.
+	What it does: saves the new embeddings per document and the list of document ids.
 	"""
 	os.makedirs(embedding_path, exist_ok=True)
 

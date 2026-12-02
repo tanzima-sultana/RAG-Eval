@@ -63,12 +63,9 @@ class Embedding:
 
 	def compute_embeddings(self, chunks: dict[str, Chunk], output_path: str) -> tuple[dict[str, Embedded], str, str]:
 		"""
-		Input: chunks, a dict of chunk_id to Chunk, from chunking; output_path, the dataset's output folder.
-		Output: (embeddings, embedding_hash, embedding_path): a dict of chunk_id to Embedded for every chunk, in chunk order,
-		the hash of this embedding run, and the folder the embeddings are saved in.
-		What it does: loads the saved embeddings of every document whose chunks are the same and were embedded with the
-		same normalize_embeddings, embeds only the chunks of the other documents with LangChain, and saves them. If one
-		document changes, only its chunks are embedded.
+		Input: chunks; output_path.
+		Output: (embeddings, embedding_hash, embedding_path).
+		What it does: loads saved embeddings, embeds the other chunks and saves them.
 		"""
 		embedder_args = self.embedding_args.embedder_args
 

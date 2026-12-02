@@ -7,13 +7,9 @@ from schema.chunk import Chunk
 
 def save_chunks(chunk_path: str, new_chunks: dict[str, Chunk], document_ids: list[str], chunking_hash: str) -> None:
 	"""
-	Input: chunk_path; new_chunks, a dict of chunk_id to Chunk for the documents this run chunked; document_ids, the
-	document ids of every file of this run, chunked or loaded from the cache, in order; chunking_hash, the hash of this
-	chunking run.
+	Input: chunk_path; new_chunks; document_ids; chunking_hash.
 	Output: nothing.
-	What it does: groups the new chunks by their document, which is the part of the chunk id before the first "_", saves
-	each document's chunks to {document_id}.json, then saves the list of document ids to
-	doc_ids_{chunking_hash}.json. The documents loaded from the cache are already saved.
+	What it does: saves the new chunks per document and the list of document ids.
 	"""
 	os.makedirs(chunk_path, exist_ok=True)
 

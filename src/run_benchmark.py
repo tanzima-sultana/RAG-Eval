@@ -62,11 +62,9 @@ def load_build_manifest_for_benchmark(args) -> tuple[list[BuildManifest], str]:
 
 def load_eval_samples_for_benchmark(args, dataset_name: str) -> list:
 	"""
-	Input: args, the parsed args of the benchmark config; dataset_name, the dataset name of the build manifest.
-	Output: the eval samples the eval dataset metadata names.
-	What it does: reads the eval dataset metadata the config names, checks it is of the same dataset as the build
-	manifest, then loads the saved eval samples the metadata points to. Raises ValueError if the dataset names differ and
-	FileNotFoundError if no eval dataset is saved.
+	Input: args; dataset_name.
+	Output: the eval samples.
+	What it does: loads the saved eval samples the metadata names and checks the dataset.
 	"""
 	print("\n\nEval dataset")
 	start_time = time.time()
@@ -96,12 +94,9 @@ def load_eval_samples_for_benchmark(args, dataset_name: str) -> list:
 
 def load_queries(args, eval_samples: list) -> tuple[dict, str, QueryLLMArgs, QueryBenchmarkArgs]:
 	"""
-	Input: args, the parsed args of the benchmark config; eval_samples, the eval samples.
-	Output: (queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args). Against each eval
-	sample id, queries_by_eval_sample_id holds one (queries, hashes, paths) entry per query type, in the order of
-	query_types. The other three are what the retrieval step needs to make the query args again.
-	What it does: checks query_types is not empty and always holds original, then makes the queries of every eval
-	question, one query type at a time.
+	Input: args; eval_samples.
+	Output: (queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args).
+	What it does: makes the queries of every eval question for each query type.
 	"""
 	print("\n\nQuery transformation")
 	query_llm_args = make_query_llm_args(args)
@@ -150,16 +145,9 @@ def split_queries_for_benchmark(
 	queries_by_eval_sample_id: dict
 ) -> tuple[list, dict, list, dict]:
 	"""
-	Input: query_benchmark_args, the benchmark's query settings; eval_samples, the eval samples; queries_by_eval_sample_id,
-	from load_queries.
-	Output: (val_eval_samples, val_queries_by_eval_sample_id, test_eval_samples, test_queries_by_eval_sample_id). Val is
-	for retrieval and retrieval evaluation, test for answer generation and answer evaluation.
-	What it does: with query_split false, val and test are both all the eval samples and all their queries. With
-	query_split true, it splits the eval samples, so every query type of one question is on the same side: it raises
-	ValueError if a percentage is not above 0 or the two add up to more than 100, works out the val and test counts as
-	the rounded percentages of the eval samples, raises ValueError if either count is 0 or the two together are more
-	than the eval samples, shuffles a copy of the eval samples with TUNING_SPLIT_SEED, so every run gets the same
-	split, and takes the first val count as val and the next test count as test.
+	Input: query_benchmark_args; eval_samples; queries_by_eval_sample_id.
+	Output: the val samples and queries, and the test samples and queries.
+	What it does: splits the questions with a fixed seed, or uses all of them for both.
 	"""
 	print("\n\nQuery split")
 
@@ -229,13 +217,9 @@ def run_benchmark(
 	query_benchmark_args: QueryBenchmarkArgs
 ) -> list[str]:
 	"""
-	Input: args, the parsed args of the benchmark config; build_manifests and dataset_name, from
-	load_build_manifest_for_benchmark; eval_samples, from load_eval_samples_for_benchmark; queries_by_eval_sample_id,
-	query_output_path, query_llm_args and query_benchmark_args, from load_queries.
-	Output: the paths of the files of the best setups, best first.
-	What it does: loads the chunks, the BM25 index and the FAISS index and vector DB of every build setup, retrieves and
-	evaluates every query and adds a Setup of each to a list, then ranks the setups and saves the top ones, one file
-	each, and returns the paths of those files.
+	Input: args; build_manifests; dataset_name; eval_samples; queries and query settings.
+	Output: the file paths of the best setups, best first.
+	What it does: retrieves and scores every setup, then ranks and saves the best.
 	"""
 	# 1. The chunks and indexes of every build setup in the manifest, one build hash at a time. One of FAISS and the
 	# vector DB can be None

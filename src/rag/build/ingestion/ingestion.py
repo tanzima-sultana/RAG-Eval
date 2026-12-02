@@ -18,12 +18,9 @@ from schema.file import Page
 
 def convert_langchain_pages(langchain_pages: list[LangchainDocument], document_type: str, content_hash: str, file_size_bytes: int) -> File:
 	"""
-	Input: langchain_pages, the non-blank pages of one file as LangChain Documents, in page order, at least one;
-	document_type; content_hash, the SHA-256 of the file's bytes; file_size_bytes, the size of the file.
-	Output: our own File.
-	What it does: converts the pages of one file into our File. The document id is the first 16 characters of
-	content_hash. Each page is a Page keyed by its 0-based page number, with the page id {document_id}_{page_number}.
-	The file's text is the pages' texts joined with "\n\f", the delimiter LangChain's single mode uses.
+	Input: langchain_pages; document_type; content_hash; file_size_bytes.
+	Output: a File.
+	What it does: converts the pages of one file into a File.
 	"""
 	# The file-level values are the same on every page, so the first page gives them
 	first_langchain_metadata = langchain_pages[0].metadata
@@ -132,11 +129,9 @@ def compute_ingestion_hash(ingestion_args: IngestionArgs) -> str:
 
 def ingestion(ingestion_args: IngestionArgs, output_path: str) -> tuple[list[File], str, str]:
 	"""
-	Input: ingestion_args, the ingestion settings; output_path, the dataset's output folder.
-	Output: (files, ingestion_hash, documents_path): one File per input file, each holding its pages, the hash of the input
-	files, and the folder the files are saved in.
-	What it does: loads the files already saved, by the content hash of each input file, parses only the input files
-	with no saved file, page by page with LangChain, and saves them. If one input file changes, only that file is parsed.
+	Input: ingestion_args; output_path.
+	Output: (files, ingestion_hash, documents_path).
+	What it does: loads saved files, parses the other input files and saves them.
 	"""
 	# 1. Validate the settings, then compute the hash of the input files
 	validate(ingestion_args)

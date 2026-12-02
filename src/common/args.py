@@ -535,11 +535,9 @@ class RetrievalArgs:
 
 def make_retrieval_args(parsed_args: argparse.Namespace, reranking: bool) -> RetrievalArgs:
 	"""
-	Input: parsed_args, the argparse.Namespace returned by parse_benchmark_config(); reranking, the one reranking value
-	this RetrievalArgs is made for.
-	Output: a RetrievalArgs holding the retrieval settings of that reranking value.
-	What it does: copies top_k, rerank_top_k and the cross-encoder model from the parsed args and keeps the reranking
-	value.
+	Input: parsed_args; reranking.
+	Output: a RetrievalArgs.
+	What it does: copies the retrieval settings for one reranking value.
 	"""
 	retrieval_args = RetrievalArgs(
 		reranking=reranking,

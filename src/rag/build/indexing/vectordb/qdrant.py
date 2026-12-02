@@ -47,11 +47,9 @@ def qdrant_collection_holds_chunks(qdrant_client: QdrantClient, collection_name:
 
 def load_vectordb_from_path(collection_name: str, embedding_model: Embeddings, qdrant_url: str) -> VectorDb:
 	"""
-	Input: collection_name, the Qdrant collection the build filled; embedding_model, the embedding model it was built
-	with, which embeds the query; qdrant_url, the Qdrant server.
-	Output: a VectorDb holding a LangChain QdrantVectorStore.
-	What it does: connects to the collection straight from its name, for serving, the same way the build wraps it. It
-	does not check which chunks it holds, and raises if the server is not reachable or the collection does not exist.
+	Input: collection_name; embedding_model; qdrant_url.
+	Output: a VectorDb.
+	What it does: connects to a built Qdrant collection, for serving.
 	"""
 	# 1. Connect to the server. QdrantClient does not connect until the first request, so one is made here
 	qdrant_client = QdrantClient(url=qdrant_url)
@@ -110,11 +108,9 @@ class IndexingVectorDb:
 
 	def load_saved_vectordb(self, chunks: dict[str, Chunk], collection_name: str) -> VectorDb:
 		"""
-		Input: chunks, a dict of chunk_id to Chunk, the chunks the collection must hold; collection_name, from the build
-		manifest.
-		Output: a VectorDb holding a LangChain QdrantVectorStore.
-		What it does: connects to the collection the build filled, and raises FileNotFoundError if it does not exist or
-		holds different chunks. It never creates or uploads.
+		Input: chunks; collection_name.
+		Output: a VectorDb.
+		What it does: connects to the built collection. Raises FileNotFoundError if missing or of other chunks.
 		"""
 		chunk_ids = []
 		for chunk_id in chunks:
@@ -155,11 +151,9 @@ class IndexingVectorDb:
 
 	def qdrant_indexing(self, chunks: dict[str, Chunk], embeddings: dict[str, Embedded], output_path: str) -> tuple[VectorDb, str, str]:
 		"""
-		Input: chunks; embeddings; output_path, the dataset's output folder.
-		Output: (vectordb, vectordb_hash, collection_name): a VectorDb holding a LangChain QdrantVectorStore, its hash, and
-		the name of its collection.
-		What it does: reuses the collection if it holds the same chunks, otherwise rebuilds it and uploads the
-		existing vectors in batches. Raises ConnectionError if the server cannot be reached.
+		Input: chunks; embeddings; output_path.
+		Output: (vectordb, vectordb_hash, collection_name).
+		What it does: reuses a matching Qdrant collection, otherwise rebuilds it.
 		"""
 		if len(embeddings) == 0:
 			raise ValueError("embeddings is empty. There is nothing to index.")

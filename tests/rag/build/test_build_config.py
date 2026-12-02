@@ -1,9 +1,7 @@
 """
 test_build_config.py
 
-Tests for common.args.parse_args, the build config parser: nested per-index-type blocks become --{block}.{key}
-flags, a list inside a block becomes one flag followed by its values, a FAISS type's settings are optional when its
-block is not given, faiss_types and vectordb_types may be empty, and the BM25 settings are required.
+Tests for the build config parser in common.args.
 """
 
 import sys

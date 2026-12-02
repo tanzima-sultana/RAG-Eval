@@ -27,12 +27,9 @@ from schema.manifest import VectorDbEntry
 
 def run_build(args) -> None:
 	"""
-	Input: args, the parsed args.
+	Input: args.
 	Output: nothing.
-	What it does: builds the indexes: ingestion, then per chunk type chunking, embedding, BM25, every FAISS setup
-	and every vector DB type, all with the one embedder from the config. Each layer loads what is already saved and builds only what is missing. Each
-	setup gets its own manifest. At the end all the manifests are saved to one file: what was built and where, so the
-	later steps only load it.
+	What it does: builds the chunks, embeddings and indexes and saves their manifests.
 	"""
 	output_path = paths.get_output_path(args.output_path, args.dataset_name)
 	ingestion_args = make_ingestion_args(args)

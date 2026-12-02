@@ -183,11 +183,9 @@ def test_validate_raises_for_invalid_setting(tmp_path, field_name, field_value, 
 
 def test_convert_langchain_pages_fills_the_file_pages_and_metadata():
     """
-    Input: pages 0 and 2 of a 3-page file as LangChain Documents, with an empty author.
-    Output: our File.
-    What it does: checks the document id is the first 16 characters of the file hash, the pages are keyed by their page
-    number with page ids made of the document id and the page number, the document text is the pages joined, and the
-    file-level values and metadata are filled.
+    Input: two LangChain pages of one file.
+    Output: a File.
+    What it does: checks the id, pages, text and metadata of the File.
     """
     content_hash = hashlib.sha256(b"some bytes").hexdigest()
     langchain_metadata = {"source": "a.pdf", "total_pages": 3, "author": "", "title": "A Title"}

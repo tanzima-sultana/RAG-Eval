@@ -62,12 +62,9 @@ def load_faiss_index(faiss_index_path: str, chunk_ids: list[str], embedding_mode
 
 def load_saved_faiss_index(index_type: str, chunks: dict[str, Chunk], index_folder: str, embedding_model: Embeddings) -> FaissIndex:
 	"""
-	Input: index_type, faiss_flatip, faiss_ivf or faiss_hnsw; chunks, a dict of chunk_id to Chunk, the chunks the index
-	must hold; index_folder, the index folder from the build manifest; embedding_model, the embedding model the index
-	was built with.
+	Input: index_type; chunks; index_folder; embedding_model.
 	Output: a FaissIndex.
-	What it does: loads the FAISS index the build saved, and raises FileNotFoundError if it is not saved or holds
-	different chunks. It never builds.
+	What it does: loads the saved FAISS index. Raises FileNotFoundError if missing or of other chunks.
 	"""
 	chunk_ids = []
 	for chunk_id in chunks:
@@ -89,11 +86,9 @@ def load_saved_faiss_index(index_type: str, chunks: dict[str, Chunk], index_fold
 
 def load_faiss_index_from_path(index_type: str, index_folder: str, embedding_model: Embeddings) -> FaissIndex:
 	"""
-	Input: index_type, faiss_flatip, faiss_ivf or faiss_hnsw; index_folder, the index folder the build saved;
-	embedding_model, the embedding model the index was built with, which embeds the query.
+	Input: index_type; index_folder; embedding_model.
 	Output: a FaissIndex.
-	What it does: loads the saved FAISS index straight from its folder with LangChain's FAISS.load_local, for serving.
-	It does not check which chunks it holds, and raises FileNotFoundError if the files are not there.
+	What it does: loads a saved FAISS index from its folder, for serving.
 	"""
 	index_file_path = os.path.join(index_folder, "index.faiss")
 	docstore_file_path = os.path.join(index_folder, "index.pkl")

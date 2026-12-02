@@ -32,11 +32,9 @@ def generate_eval_dataset(
 	ollama_args: OllamaArgs
 ) -> list[EvalSample]:
 	"""
-	Input: documents, a dict of doc_id to File; output_path, the dataset's output folder; eval_dataset_args, the
-	eval dataset settings; ollama_args, the Ollama settings.
-	Output: a list of EvalSample. Raises ValueError if RAGAS generates none.
-	What it does: samples documents long enough for RAGAS, builds or loads the RAGAS knowledge graph, generates
-	eval dataset from it, prints the LLM cost, and links each eval sample to its source documents.
+	Input: documents; output_path; eval_dataset_args; ollama_args.
+	Output: a list of EvalSample.
+	What it does: generates eval samples with RAGAS and links them to their documents.
 	"""
 	# 1. Keep documents long enough for RAGAS
 	eligible_doc_ids = []

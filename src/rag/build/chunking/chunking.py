@@ -58,11 +58,9 @@ class Chunking:
 
 	def compute_chunks(self, files: list[File], output_path: str) -> tuple[dict[str, Chunk], str, str]:
 		"""
-		Input: files, a list of File, from ingestion; output_path, the dataset's output folder.
-		Output: (chunks, chunking_hash, chunk_path): a dict of chunk_id to Chunk for every file, in file order, the hash of
-		this chunking run, and the folder the chunks are saved in.
-		What it does: loads the saved chunks of every file that has some, chunks only the other files with the chunker of
-		the chunk type, and saves them. If one file changes, only that file is chunked.
+		Input: files; output_path.
+		Output: (chunks, chunking_hash, chunk_path).
+		What it does: loads saved chunks, chunks the other files and saves them.
 		"""
 		# 1. Validate the settings, then name the folder of these settings and this chunking run
 		self.validate()

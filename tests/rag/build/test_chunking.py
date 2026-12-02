@@ -1,9 +1,7 @@
 """
 test_chunking.py
 
-Tests for the chunking package: rag.build.chunking.chunking.Chunking (the flow), rag.build.chunking.chunkers.Chunker
-(the chunkers) and rag.build.chunking.cache (save and load). The SentenceTransformer is replaced with a fake whose
-tokenizer gives one token per word, with its position in the text, so no model is downloaded.
+Tests for chunking, with a fake SentenceTransformer so no model is downloaded.
 """
 
 import json

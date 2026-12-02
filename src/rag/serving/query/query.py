@@ -20,14 +20,9 @@ from schema.query import Query
 class QueryTransformation:
 	def __init__(self, query_args: QueryArgs, query_output_path: str, query_benchmark_args: QueryBenchmarkArgs | None = None):
 		"""
-		Input: query_args, the query settings, holding one query type and the query LLM settings; query_output_path, the one
-		folder every query is saved in, used as given; query_benchmark_args, the benchmark's query settings, used only
-		by split_queries, None when the layer is not run by the benchmark, as in the API.
+		Input: query_args; query_output_path; query_benchmark_args.
 		Output: nothing.
-		What it does: stores them, validates the settings, creates the folder, then builds the query LLM once, so
-		every question reuses it. Original needs no LLM, so the query LLM is built only for rewritten, multi and hyde,
-		otherwise it is None. The query LLM gets a LangChain SQLite LLM cache in query_output_path, so each of its replies is
-		made once and read back on later runs, which is also what makes multi repeat.
+		What it does: validates the settings and builds the query LLM and its cache once.
 		"""
 		self.query_args = query_args
 		self.query_output_path = query_output_path
@@ -88,12 +83,9 @@ class QueryTransformation:
 
 	def query(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id, the id of one question; question, its text.
-		Output: (list of Query, list of hashes, list of paths) for every query type. Original, rewritten and hyde
-		give one item in each list. Multi gives one item per phrasing, and all three lists are empty if the LLM did
-		not return the phrasings.
-		What it does: checks the input, then calls the method of the query type in query_args, which loads the saved
-		query or makes and saves it. Prints the query LLM's running cost when the query type uses the LLM.
+		Input: question_id; question.
+		Output: (queries, hashes, paths).
+		What it does: makes or loads the queries of the configured query type.
 		"""
 		# 1. Validate the input
 		if question_id.strip() == "":
@@ -190,12 +182,9 @@ class QueryTransformation:
 
 	def query_multi(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question, its text.
-		Output: (list of Query, list of hashes, list of paths), one of each per phrasing. All three are empty if the
-		LLM did not return exactly n_multi_qus phrasings.
-		What it does: asks the query LLM for the phrasings every time, since the phrasings are not known before the
-		LLM runs, then saves each phrasing as its own query, under the hash of its own text and the settings. Prints 1
-		if no phrasings were kept, otherwise 0.
+		Input: question_id; question.
+		Output: (queries, hashes, paths).
+		What it does: asks the LLM for the phrasings and saves each as a query.
 		"""
 		queries = make_multi_queries(self.query_args, question_id, question, self.query_llm_provider)
 

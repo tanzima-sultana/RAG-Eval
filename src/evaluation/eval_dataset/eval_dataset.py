@@ -46,11 +46,9 @@ class EvalDataset:
 
 	def compute_eval_dataset(self, output_path: str) -> list[EvalSample]:
 		"""
-		Input: output_path, the dataset's output folder.
+		Input: output_path.
 		Output: a list of EvalSample.
-		What it does: if the eval dataset of these args is complete and unchanged, loads it, with no documents and no
-		LLM. Otherwise it loads the first dataset_size documents of the document list at documents_path, generates the
-		eval dataset with RAGAS, and saves it and its metadata.
+		What it does: loads the saved eval dataset, or generates and saves it.
 		"""
 		# 1. Validate the settings
 		self.validate()
