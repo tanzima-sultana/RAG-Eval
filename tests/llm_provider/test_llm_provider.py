@@ -107,6 +107,29 @@ def test_generate_calls_are_counted(paid_api_allowed, make_llm_args, make_ollama
     assert llm_provider.token_counter.output_tokens == 40
 
 
+def test_generate_batch_returns_one_reply_per_prompt_and_counts_every_call(paid_api_allowed, make_llm_args, make_ollama_args):
+    """
+    Input: three (system prompt, user prompt) pairs, one with no system prompt, with a mocked reply.
+    Output: the LLMResponse list and the token counter.
+    What it does: checks one reply with its model and tokens comes back for each pair, and every call of the batch is
+    counted.
+    """
+    llm_provider = LLMProvider(make_llm_args(), make_ollama_args())
+    set_mock_reply(llm_provider, "ok")
+
+    llm_responses = llm_provider.generate_batch([("Be brief.", "first"), ("", "second"), ("Be brief.", "third")])
+
+    assert len(llm_responses) == 3
+    for llm_response in llm_responses:
+        assert llm_response.text == "ok"
+        assert llm_response.llm_model == PAID_MODEL
+        assert llm_response.input_tokens == 10
+        assert llm_response.output_tokens == 20
+    assert llm_provider.token_counter.number_of_calls == 3
+    assert llm_provider.token_counter.input_tokens == 30
+    assert llm_provider.token_counter.output_tokens == 60
+
+
 def test_chat_model_calls_are_counted(paid_api_allowed, make_llm_args, make_ollama_args):
     """
     Input: one direct chat_model call, as RAGAS makes them.

@@ -9,6 +9,8 @@ from common.args import FaissArgs
 from common.args import QueryBenchmarkArgs
 from common.args import QueryLLMArgs
 from common.args import VectorDbArgs
+from common.args import make_answer_eval_llm_args
+from common.args import make_ollama_args
 from common.args import make_query_args
 from common.args import make_query_benchmark_args
 from common.args import make_query_llm_args
@@ -16,6 +18,7 @@ from common.args import make_retrieval_args
 from common.args import make_retrieval_benchmark_args
 from common.args import make_setup_benchmark_args
 from common.args import parse_benchmark_config
+from evaluation.answer_evaluation import AnswerEvaluation
 from evaluation.eval_dataset.cache import load_eval_dataset
 from evaluation.retrieval_evaluation import RetrievalEvaluation
 from evaluation.setup_ranking import rank_setups
@@ -387,10 +390,37 @@ if __name__ == "__main__":
 		query_benchmark_args
 	)
 
+	# The judge of the answers, built once for every best setup
+	answer_evaluation = AnswerEvaluation(
+		make_answer_eval_llm_args(args),
+		make_ollama_args(args),
+		os.path.join(args.output_path, "answer_evals")
+	)
+
 	# loop over best_setup_paths
 	for best_setup_path in best_setup_paths:
 		print(f"\nBest setup : {best_setup_path}")
 		pipeline = Pipeline(args.pipeline_config_path, best_setup_path)
+
+		answers_by_eval_sample_id = {}
+		retrieved_contexts_by_eval_sample_id = {}
+		for eval_sample in test_eval_samples:
+			response = pipeline.invoke(eval_sample.id, eval_sample.qus)
+			answers_by_eval_sample_id[eval_sample.id] = response.answer_texts
+			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
+			print(f"Question id : {eval_sample.id}")
+			print(f"Question : {eval_sample.qus}")
+			print(f"Answer : {response.answer_texts}")
+			for citation in response.citations:
+				print(f"Citation : [{citation.number}] {citation.source}, pages {citation.page_numbers}, chunk {citation.chunk_id}")
+
+		answer_evals = answer_evaluation.evaluate(
+			test_eval_samples,
+			answers_by_eval_sample_id,
+			retrieved_contexts_by_eval_sample_id
+		)
+		for answer_eval in answer_evals:
+			print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)

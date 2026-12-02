@@ -127,6 +127,42 @@ class LLMProvider:
 			output_tokens=output_tokens
 		)
 
+	def generate_batch(self, prompts: list[tuple[str, str]]) -> list[LLMResponse]:
+		"""
+		Input: prompts, a list of (system_prompt, user_prompt) pairs; a system prompt of "" means none.
+		Output: one LLMResponse per pair, in the same order.
+		What it does: sends all the prompts to the model in one LangChain batch call and returns the replies in order. The
+		tokens of each reply are those of its call. They are 0 when no call was made in the batch, since every reply came
+		from the LLM cache. When only some replies came from the cache, the tokens of those replies are still reported, but
+		the totals of compute_cost stay exact, since the token counter counts only real calls.
+		"""
+		messages_list = []
+		for system_prompt, user_prompt in prompts:
+			messages = []
+			if system_prompt != "":
+				messages.append(("system", system_prompt))
+			messages.append(("user", user_prompt))
+			messages_list.append(messages)
+
+		number_of_calls_before = self.token_counter.number_of_calls
+		responses = self.chat_model.batch(messages_list)
+		made_a_call = self.token_counter.number_of_calls > number_of_calls_before
+
+		llm_responses = []
+		for response in responses:
+			input_tokens = 0
+			output_tokens = 0
+			if made_a_call and response.usage_metadata is not None:
+				input_tokens = response.usage_metadata["input_tokens"]
+				output_tokens = response.usage_metadata["output_tokens"]
+			llm_responses.append(LLMResponse(
+				llm_model=self.llm_args.llm_model,
+				text=response.text,
+				input_tokens=input_tokens,
+				output_tokens=output_tokens
+			))
+		return llm_responses
+
 	def compute_cost(self) -> LLMCost:
 		"""
 		Input: none.

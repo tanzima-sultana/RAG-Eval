@@ -32,4 +32,13 @@ retrieval:
 setup:
   n_top_setups: 3
 
+# 6. The LLM that judges the answers
+answer_eval_llm:
+  model: ollama_chat/llama3.1:8b
+  max_tokens: 16000           # Maximum output tokens per call
+  timeout_seconds: 180        # Seconds before one call times out
 
+# 7. The Ollama server, used only for an Ollama model
+ollama:
+  api_base: http://localhost:11434
+  context_length: 32768

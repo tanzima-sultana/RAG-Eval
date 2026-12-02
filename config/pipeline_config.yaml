@@ -3,4 +3,16 @@
 
 # 1. Which best setup to serve, and where its caches are
 inputs:
-  query_output_path: outputs/queries                      
+  query_output_path: outputs/queries
+  answer_output_path: outputs/answers                     # The folder of the answer LLM's SQLite reply cache
+
+# 2. The answer LLM
+answer_llm:
+  model: ollama_chat/llama3.1:8b
+  max_tokens: 16000           # Maximum output tokens per call
+  timeout_seconds: 180        # Seconds before one call times out
+
+# 3. The Ollama server, used only for an Ollama model
+ollama:
+  api_base: http://localhost:11434
+  context_length: 32768

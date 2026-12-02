@@ -612,6 +612,21 @@ def make_manifest_chunking_args(chunk_entry, embedding_model: str) -> ChunkingAr
 	return chunking_args
 
 
+def make_answer_eval_llm_args(parsed_args: argparse.Namespace) -> LLMArgs:
+	"""
+	Input: parsed_args, the argparse.Namespace returned by parse_benchmark_config().
+	Output: an LLMArgs holding the answer judge LLM settings.
+	What it does: copies the model, max tokens and timeout of the answer_eval_llm block. The Ollama settings are read
+	with make_ollama_args.
+	"""
+	answer_eval_llm_args = LLMArgs(
+		llm_model=parsed_args.answer_eval_llm_model,
+		max_tokens=parsed_args.answer_eval_llm_max_tokens,
+		timeout_seconds=parsed_args.answer_eval_llm_timeout_seconds
+	)
+	return answer_eval_llm_args
+
+
 def parse_benchmark_config() -> argparse.Namespace:
 	"""
 	Input: none. Reads --config and any override flags from the command line.
@@ -684,6 +699,16 @@ def parse_benchmark_config() -> argparse.Namespace:
 		help="Cross-encoder that reranks, used only with reranking")
 	parser.add_argument("--setup.n_top_setups", dest="n_top_setups", type=int, required=True,
 		help="Number of top setups the benchmark keeps and saves")
+	parser.add_argument("--answer_eval_llm.model", dest="answer_eval_llm_model", type=str, required=True,
+		help="LiteLLM model that judges the answers, e.g. ollama_chat/llama3.1:8b")
+	parser.add_argument("--answer_eval_llm.max_tokens", dest="answer_eval_llm_max_tokens", type=int, required=True,
+		help="Maximum output tokens per call of the answer judge")
+	parser.add_argument("--answer_eval_llm.timeout_seconds", dest="answer_eval_llm_timeout_seconds", type=int, required=True,
+		help="Seconds before one call of the answer judge times out")
+	parser.add_argument("--ollama.api_base", dest="ollama_api_base", type=str, required=True,
+		help="Ollama server URL, used only for an Ollama model")
+	parser.add_argument("--ollama.context_length", dest="ollama_context_length", type=int, required=True,
+		help="Context window in tokens of an Ollama model, used only for an Ollama model")
 	parsed_args = parser.parse_args(config_arguments + override_arguments)
 	return parsed_args
 

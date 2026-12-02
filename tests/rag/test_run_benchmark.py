@@ -725,6 +725,8 @@ def test_parse_benchmark_config_reads_n_top_setups_from_the_setup_block(tmp_path
         },
         "retrieval": {"reranking": [True, False], "top_k": 3, "rerank_top_k": 2, "cross_encoder_model": "fake-cross-encoder"},
         "setup": {"n_top_setups": 4},
+        "answer_eval_llm": {"model": "ollama_chat/llama3.1:8b", "max_tokens": 100, "timeout_seconds": 30},
+        "ollama": {"api_base": "http://ollama-test:11434", "context_length": 32768},
     }
     config_path = os.path.join(str(tmp_path), "benchmark_config_test.yaml")
     with open(config_path, "w", encoding="utf-8") as f:
