@@ -406,20 +406,22 @@ if __name__ == "__main__":
 		answers_by_eval_sample_id = {}
 		retrieved_contexts_by_eval_sample_id = {}
 		for eval_sample in test_eval_samples:
-			invoke_start_time = time.time()
-			response = pipeline.invoke(eval_sample.id, eval_sample.qus)
-			answer_seconds = time.time() - invoke_start_time
-			print(f"Status : {response.status}")
-			print(f"Latency : {response.latency}")
-			print(f"Model : {response.model}")
-			answers_by_eval_sample_id[eval_sample.id] = response.answer_texts
+			# The live eval stays off: the benchmark judges the answers itself, with the reference answers
+			response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False)
+
+			answers_by_eval_sample_id[eval_sample.id] = response.answer.answer_texts
 			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
 			print(f"Question id : {eval_sample.id}")
-			print(f"Question : {eval_sample.qus}")
-			print(f"Answer : {response.answer_texts}")
+			print(f"Question : {response.question}")
+			print(f"Answer : {response.answer.answer_texts}")
+
 			for citation in response.citations:
 				print(f"Citation : [{citation.number}] {citation.source}, pages {citation.page_numbers}, chunk {citation.chunk_id}")
-			print(f"Time to answer : {answer_seconds:.2f} s")
+				
+			print(f"Status : {response.status}")
+			print(f"Latency : {response.latency}")
+			print(f"Query model : {response.query_model}")
+			print(f"Answer model : {response.answer_model}")
 
 		answer_evals = answer_evaluation.evaluate(
 			test_eval_samples,

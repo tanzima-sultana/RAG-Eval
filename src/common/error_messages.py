@@ -4,6 +4,9 @@ import enum
 # The dev message of a question that was answered. It is not an error, and the client is shown no message for it
 PIPELINE_SUCCESS_DEV_MESSAGE = "Pipeline: successful."
 
+# Added to the dev message of an answered question whose evaluation failed
+ANSWER_EVAL_FAILED_DEV_MESSAGE = "Answer eval: failed."
+
 # The one client message of every startup error
 SERVICE_UNAVAILABLE_MESSAGE = "The service is currently unavailable. Please try again later."
 

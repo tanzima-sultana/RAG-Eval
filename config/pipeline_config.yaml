@@ -5,6 +5,7 @@
 inputs:
   query_output_path: outputs/queries
   answer_output_path: outputs/answers                     # The folder of the answer LLM's SQLite reply cache
+  answer_eval_output_path: outputs/answer_evals           # The folder of the judge LLM's SQLite reply cache
 
 # 2. The answer LLM
 answer_llm:
@@ -12,7 +13,13 @@ answer_llm:
   max_tokens: 16000           # Maximum output tokens per call
   timeout_seconds: 180        # Seconds before one call times out
 
-# 3. The Ollama server, used only for an Ollama model
+# 3. The LLM that judges an answer, used only when invoke is asked to evaluate
+answer_eval_llm:
+  model: ollama_chat/llama3.1:8b
+  max_tokens: 16000           # Maximum output tokens per call
+  timeout_seconds: 180        # Seconds before one call times out
+
+# 4. The Ollama server, used only for an Ollama model
 ollama:
   api_base: http://localhost:11434
   context_length: 32768

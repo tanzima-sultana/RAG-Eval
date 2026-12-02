@@ -106,16 +106,13 @@ class AnswerGenerator:
 		Input: prompt, the Prompt of one question.
 		Output: the Answer of the question.
 		What it does: sends the system prompt and the user prompt to the answer LLM, prints its calls, tokens and running
-		cost, and returns its reply with the tokens of this call. A reply read from the cache is not counted and costs 0.
+		cost, and returns its reply. A reply read from the cache is not counted and costs 0.
 		"""
 		response = self.answer_llm_provider.generate(prompt.system_prompt, prompt.user_prompt)
 		self.answer_llm_provider.compute_cost()
 
 		answer = Answer(
 			question_id=prompt.question_id,
-			answer_texts=response.text,
-			llm_model=response.llm_model,
-			input_tokens=response.input_tokens,
-			output_tokens=response.output_tokens
+			answer_texts=response.text
 		)
 		return answer

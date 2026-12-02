@@ -108,7 +108,7 @@ def test_answer_sends_the_prompts_unchanged_and_fills_the_answer(fake_answer_llm
     Input: one Prompt.
     Output: the Answer and what the LLM was given.
     What it does: checks both prompts reach the LLM unchanged, the cost is asked for once, and the Answer holds the
-    question id, the reply text, the model and the tokens of the call.
+    question id and the reply text.
     """
     llm_args, ollama_args = make_answer_args()
     answer_generator = AnswerGenerator(llm_args, ollama_args, os.path.join(str(tmp_path), "answers"))
@@ -120,8 +120,6 @@ def test_answer_sends_the_prompts_unchanged_and_fills_the_answer(fake_answer_llm
     assert fake_answer_llm.cost_calls == ["cost"]
     assert answer.question_id == "q1"
     assert answer.answer_texts == "the reply [1]"
-    assert answer.llm_model == "ollama_chat/llama3.1:8b"
-    assert (answer.input_tokens, answer.output_tokens) == (11, 7)
 
 
 def test_answer_llm_cache_gives_the_saved_reply_back(tmp_path):

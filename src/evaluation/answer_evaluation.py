@@ -51,6 +51,21 @@ Context:
 Answer: {answer}"""
 
 
+# The metrics of a live question, which has no reference answer
+LIVE_ANSWER_METRICS = [
+	("faithfulness", FAITHFULNESS_PROMPT),
+	("relevance", RELEVANCE_PROMPT),
+]
+
+# Input: {question}, {context}, {answer}. The same for every live metric
+LIVE_JUDGE_USER_PROMPT = """Question: {question}
+
+Context:
+{context}
+
+Answer: {answer}"""
+
+
 class AnswerEvalLLMCache(SQLiteCache):
 	def __init__(self, database_path: str, settings_key: str):
 		"""
@@ -187,11 +202,11 @@ class AnswerEvaluation:
 			scores_by_eval_sample_id[eval_sample.id] = {}
 		for prompt_index in range(len(prompt_keys)):
 			eval_sample_id, metric_name = prompt_keys[prompt_index]
-			scores_by_eval_sample_id[eval_sample_id][metric_name] = self.read_score(
-				llm_responses[prompt_index].text,
-				eval_sample_id,
-				metric_name
-			)
+			score = self.read_score(llm_responses[prompt_index].text, eval_sample_id, metric_name)
+			if score is None:
+				print(f"Answer eval : {eval_sample_id} {metric_name}, score 0")
+				score = 0.0
+			scores_by_eval_sample_id[eval_sample_id][metric_name] = score
 
 		# 5. One AnswerEval per eval sample, in the order of eval_samples
 		answer_evals = []
@@ -202,27 +217,53 @@ class AnswerEvaluation:
 			))
 		return answer_evals
 
-	def read_score(self, reply_text: str, eval_sample_id: str, metric_name: str) -> float:
+	def evaluate_live(self, question_id: str, question: str, answer_text: str, retrieved_context_texts: list[str]) -> AnswerEval:
 		"""
-		Input: reply_text, the judge LLM's reply; eval_sample_id and metric_name, what it judged.
-		Output: the score of the reply, from 0 to 1.
-		What it does: reads the JSON between the first "{" and the last "}" of the reply and takes its "score". Returns 0
-		and prints the problem if there is no JSON, no "score", or the score is not a number from 0 to 1.
+		Input: question_id; question; answer_text; retrieved_context_texts.
+		Output: an AnswerEval with the faithfulness and relevance scores.
+		What it does: judges one live answer. A metric whose reply cannot be read is left out of the scores.
+		"""
+		user_prompt = LIVE_JUDGE_USER_PROMPT.format(
+			question=question,
+			context="\n\n".join(retrieved_context_texts),
+			answer=answer_text
+		)
+		prompts = []
+		for metric_name, metric_system_prompt in LIVE_ANSWER_METRICS:
+			prompts.append((metric_system_prompt, user_prompt))
+
+		llm_responses = self.answer_eval_llm_provider.generate_batch(prompts)
+
+		scores = {}
+		for metric_index in range(len(LIVE_ANSWER_METRICS)):
+			metric_name = LIVE_ANSWER_METRICS[metric_index][0]
+			score = self.read_score(llm_responses[metric_index].text, question_id, metric_name)
+			if score is None:
+				print(f"Answer eval : {question_id} {metric_name}, not available")
+				continue
+			scores[metric_name] = score
+		return AnswerEval(question_id=question_id, scores=scores)
+
+	def read_score(self, reply_text: str, eval_sample_id: str, metric_name: str) -> float | None:
+		"""
+		Input: reply_text, the judge's reply; eval_sample_id; metric_name.
+		Output: the score from 0 to 1, or None if the reply holds none.
+		What it does: reads the "score" of the JSON in the reply and prints the problem if there is none.
 		"""
 		start = reply_text.find("{")
 		end = reply_text.rfind("}")
 		if start == -1 or end == -1 or end < start:
-			print(f"Answer eval : no JSON in the reply for {eval_sample_id} {metric_name}, score 0")
-			return 0.0
+			print(f"Answer eval : no JSON in the reply for {eval_sample_id} {metric_name}")
+			return None
 
 		try:
 			reply_dict = json.loads(reply_text[start:end + 1])
 		except json.JSONDecodeError:
-			print(f"Answer eval : invalid JSON in the reply for {eval_sample_id} {metric_name}, score 0")
-			return 0.0
+			print(f"Answer eval : invalid JSON in the reply for {eval_sample_id} {metric_name}")
+			return None
 
 		score = reply_dict.get("score") if isinstance(reply_dict, dict) else None
 		if isinstance(score, bool) or not isinstance(score, (int, float)) or score < 0 or score > 1:
-			print(f"Answer eval : no score from 0 to 1 in the reply for {eval_sample_id} {metric_name}, score 0")
-			return 0.0
+			print(f"Answer eval : no score from 0 to 1 in the reply for {eval_sample_id} {metric_name}")
+			return None
 		return float(score)

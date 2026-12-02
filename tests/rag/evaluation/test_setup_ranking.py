@@ -259,6 +259,7 @@ def test_rank_setups_saves_rank_scores_and_setup_without_the_retrieved_eval(tmp_
     saved_file_path = paths.get_setup_file_path(paths.get_setup_path(str(tmp_path), "dataset"), "bbb")
     with open(saved_file_path, encoding="utf-8") as f:
         saved_dict = json.load(f)
+    assert saved_dict["dataset_name"] == "dataset"
     assert saved_dict["rank"] == 2
     assert saved_dict["queries_count"] == 2
     assert saved_dict["mean_recall"] == pytest.approx(0.5)

@@ -15,7 +15,7 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 	What it does: groups the entries by setup hash, takes the mean hit, recall, MRR and nDCG of each group over its
 	entries, ranks the groups by mean recall and then mean MRR, prints the ranking, saves each top setup to its own file
 	{output_path}/{dataset_name}/setup/{setup_hash}.json, through a temporary file, and returns the paths of those files.
-	A file holds the setup without its per-query retrieved eval, its mean scores and its rank.
+	A file holds the dataset name, the setup without its per-query retrieved eval, its mean scores and its rank.
 	"""
 	if n_top_setups < 1:
 		raise ValueError(f"n_top_setups ({n_top_setups}) must be at least 1.")
@@ -81,6 +81,7 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 		del setup_dict["retrieved_eval"]
 
 		saved_dict = {}
+		saved_dict["dataset_name"] = dataset_name
 		saved_dict["rank"] = rank + 1
 		saved_dict["queries_count"] = setup_score.queries_count
 		saved_dict["mean_hit"] = setup_score.mean_hit

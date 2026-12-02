@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from common import constants
+from common.error_messages import ANSWER_EVAL_FAILED_DEV_MESSAGE
 from common.error_messages import PIPELINE_SUCCESS_DEV_MESSAGE
 from common.error_messages import PipelineError
 from common.args import EmbedderArgs
@@ -25,11 +26,52 @@ from rag.serving.context import ContextBuilder
 from rag.serving.pipeline import Pipeline
 from rag.serving.pipeline import PipelineStartupError
 from rag.serving.prompt import PromptBuilder
+from schema.answer import Answer
+from schema.answer_eval import AnswerEval
 from schema.citation import Citation
 from schema.llm import LLMArgs
+from schema.llm import LLMCost
 from schema.response import Model
 from schema.response import Status
 from schema.retrieved import Retrieved
+
+
+class FakeCountingLLMProvider:
+    """
+    Stand-in for an LLMProvider's running totals: a test or fake adds a call, compute_cost reads the totals.
+    """
+
+    def __init__(self, llm_model):
+        """
+        Input: llm_model.
+        Output: nothing.
+        What it does: starts the totals at 0.
+        """
+        self.llm_model = llm_model
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.total_cost = 0.0
+
+    def add_call(self, input_tokens, output_tokens, cost):
+        """
+        Input: the tokens and cost of one call.
+        Output: nothing.
+        What it does: adds them to the totals.
+        """
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        self.total_cost += cost
+
+    def compute_cost(self):
+        """
+        Input: none.
+        Output: an LLMCost of the totals.
+        What it does: nothing else.
+        """
+        return LLMCost(
+            llm_model=self.llm_model, number_of_calls=0, input_tokens=self.input_tokens, cache_creation_tokens=0,
+            cache_read_tokens=0, output_tokens=self.output_tokens, total_cost=self.total_cost,
+        )
 
 
 class PipelineRecord:
@@ -63,6 +105,8 @@ class PipelineRecord:
         self.chunk_ids_by_query_text = {}
         # What the fake answer layer gives back as the answer text
         self.answer_text = "an answer"
+        self.built_judges = []
+        self.judge_calls = []
 
 
 def save_config(tmp_path, query_output_path):
@@ -73,7 +117,11 @@ def save_config(tmp_path, query_output_path):
     """
     config_path = os.path.join(str(tmp_path), "pipeline_config_test.yaml")
     pipeline_config = {
-        "inputs": {"query_output_path": query_output_path, "answer_output_path": "config/answers"},
+        "inputs": {
+            "query_output_path": query_output_path, "answer_output_path": "config/answers",
+            "answer_eval_output_path": "config/answer_evals",
+        },
+        "answer_eval_llm": {"model": "ollama_chat/judge", "max_tokens": 300, "timeout_seconds": 90},
         "answer_llm": {"model": "ollama_chat/llama3.1:8b", "max_tokens": 200, "timeout_seconds": 60},
         "ollama": {"api_base": "http://ollama-answer-test:11434", "context_length": 8192},
     }
@@ -95,6 +143,7 @@ def save_best_setup(tmp_path, dense_index_type="FAISS", query_type="original"):
     if dense_index_type == "VECTORDB":
         vectordb_args = {"collection_name": "qdrant_test", "qdrant_url": "http://qdrant-test:6333"}
     best_setup_dict = {
+        "dataset_name": "testdataset",
         "rank": 1,
         "setup": {
             "setup_hash": "testsetuphash",
@@ -206,6 +255,7 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             What it does: records the query args and the output folder.
             """
             record.built_query_layers.append((query_args, query_output_path))
+            self.query_llm_provider = None
 
         def query(self, question_id, question):
             """
@@ -258,6 +308,9 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             What it does: records the answer LLM args, the Ollama args and the cache folder.
             """
             record.built_answer_layers.append((llm_args, ollama_args, answer_output_path))
+            self.answer_llm_provider = FakeCountingLLMProvider("ollama_chat/llama3.1:8b")
+            # Totals of earlier questions, which must not be counted again
+            self.answer_llm_provider.add_call(100, 50, 1.0)
 
         def answer(self, prompt):
             """
@@ -267,10 +320,34 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             """
             record.events.append("answer")
             record.answer_calls.append(prompt)
-            return types.SimpleNamespace(
-                answer_texts=record.answer_text, llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7
-            )
+            self.answer_llm_provider.add_call(11, 7, 0.25)
+            return Answer(question_id="q1", answer_texts=record.answer_text)
 
+    class FakeAnswerEvaluation:
+        """
+        Stand-in for AnswerEvaluation: records how it was built and every live answer it judged.
+        """
+
+        def __init__(self, llm_args, ollama_args, answer_eval_output_path):
+            """
+            Input: the arguments of AnswerEvaluation.
+            Output: nothing.
+            What it does: records them.
+            """
+            record.built_judges.append((llm_args, ollama_args, answer_eval_output_path))
+            self.answer_eval_llm_provider = FakeCountingLLMProvider("ollama_chat/judge")
+
+        def evaluate_live(self, question_id, question, answer_text, retrieved_context_texts):
+            """
+            Input: the arguments of evaluate_live.
+            Output: a fixed AnswerEval.
+            What it does: records the arguments and adds one call to the judge totals.
+            """
+            record.judge_calls.append((question_id, question, answer_text, retrieved_context_texts))
+            self.answer_eval_llm_provider.add_call(20, 3, 0.5)
+            return AnswerEval(question_id=question_id, scores={"faithfulness": 1.0, "relevance": 0.5})
+
+    monkeypatch.setattr(pipeline_module, "AnswerEvaluation", FakeAnswerEvaluation)
     monkeypatch.setattr(pipeline_module, "load_chunks", fake_load_chunks)
     monkeypatch.setattr(pipeline_module, "make_embedding_model", fake_make_embedding_model)
     monkeypatch.setattr(pipeline_module, "load_bm25_index_from_path", fake_load_bm25_index_from_path)
@@ -363,6 +440,7 @@ def test_pipeline_raises_a_startup_error_when_the_chunks_are_missing(tmp_path, m
     ("Retrieval", PipelineError.STARTUP_QUERY_RETRIEVAL),
     ("ContextBuilder", PipelineError.STARTUP_UNEXPECTED),
     ("AnswerGenerator", PipelineError.STARTUP_LLM),
+    ("AnswerEvaluation", PipelineError.STARTUP_LLM),
 ])
 def test_pipeline_names_a_startup_error_by_the_part_that_failed(tmp_path, monkeypatch, failing_name, pipeline_error):
     """
@@ -463,8 +541,8 @@ def test_invoke_makes_the_queries_first_and_then_retrieves_each_query(tmp_path, 
 
     returned = pipeline.invoke("q1", "What is X?")
 
-    assert returned.question_id == "q1"
-    assert returned.answer_texts == "an answer"
+    assert returned.question == "What is X?"
+    assert returned.answer == Answer(question_id="q1", answer_texts="an answer")
     assert returned.citations == []
     assert returned.retrieved_context_texts == ["text of c1", "text of c2"]
     assert record.events == ["query", "retrieve", "answer"]
@@ -538,7 +616,9 @@ def check_failed_response(response, pipeline_error):
     Output: nothing.
     What it does: checks the default answer, the empty lists, the failed state and the client message.
     """
-    assert response.answer_texts == "I do not know"
+    assert response.answer.answer_texts == "I do not know"
+    assert response.answer_eval.scores == {}
+    assert response.answer_eval_latency == 0.0
     assert response.citations == []
     assert response.retrieved_context_texts == []
     assert response.status.state == "failed"
@@ -587,7 +667,7 @@ def test_invoke_returns_a_failed_response_and_does_not_raise_when_a_step_fails(
         else:
             assert step_seconds[step_index] == 0.0
     assert response.latency.total_seconds >= sum(step_seconds)
-    assert response.model == Model(llm_model="", input_tokens=0, output_tokens=0)
+    assert response.answer_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
 
 
 @pytest.mark.parametrize("question_id, question", [("q1", "  "), ("", "What is X?")])
@@ -638,7 +718,11 @@ def test_invoke_returns_a_successful_response_with_the_model_and_latency(tmp_pat
     response = pipeline.invoke("q1", "What is X?")
 
     assert response.status == Status(state="successful", message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE)
-    assert response.model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7)
+    assert response.answer_model == Model(llm_model="ollama_chat/llama3.1:8b", input_tokens=11, output_tokens=7, cost_usd=0.25)
+    assert response.query_model == Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+    assert response.answer_eval.scores == {}
+    assert response.answer_eval_latency == 0.0
+    assert pipeline.dataset_name == "testdataset"
     assert response.latency.answer_seconds > 0.0
     assert response.latency.total_seconds >= response.latency.answer_seconds
 
@@ -673,7 +757,7 @@ def test_invoke_makes_a_citation_from_one_marker(tmp_path, monkeypatch):
 
     response = pipeline.invoke("q1", "What is X?")
 
-    assert response.answer_texts == "It is at the rectory. [2]"
+    assert response.answer.answer_texts == "It is at the rectory. [2]"
     assert response.citations == [Citation(number=2, chunk_id="c3", source="report.pdf", page_numbers=[3, 4])]
 
 
@@ -717,7 +801,7 @@ def test_invoke_leaves_out_a_marker_with_no_block(tmp_path, monkeypatch, answer_
 
     response = pipeline.invoke("q1", "What is X?")
 
-    assert response.answer_texts == answer_text
+    assert response.answer.answer_texts == answer_text
     assert response.citations == []
 
 
@@ -732,3 +816,63 @@ def test_invoke_makes_no_citation_for_an_answer_with_no_marker(tmp_path, monkeyp
     response = pipeline.invoke("q1", "What is X?")
 
     assert response.citations == []
+
+
+def test_invoke_judges_the_answer_only_when_asked_and_outside_the_total_latency(tmp_path, monkeypatch):
+    """
+    Input: a question with the answer eval on.
+    Output: the Response.
+    What it does: checks the scores, the judge's tokens and cost, and that the eval is timed on its own.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "It is X. [1]")
+
+    response = pipeline.invoke("q1", "What is X?", run_answer_eval=True)
+
+    assert response.status.state == "successful"
+    assert response.answer_eval.scores == {"faithfulness": 1.0, "relevance": 0.5}
+    assert response.answer_eval_model == Model(llm_model="ollama_chat/judge", input_tokens=20, output_tokens=3, cost_usd=0.5)
+    assert response.answer_eval_latency > 0.0
+
+
+def test_invoke_stays_successful_when_the_answer_eval_fails(tmp_path, monkeypatch):
+    """
+    Input: a judge that raises.
+    Output: the Response.
+    What it does: checks the answer stays successful, the scores are empty and the dev message holds the error.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "It is X. [1]")
+
+    def judge_that_fails(*arguments):
+        raise RuntimeError("judge is down")
+
+    monkeypatch.setattr(pipeline.answer_evaluation, "evaluate_live", judge_that_fails)
+
+    response = pipeline.invoke("q1", "What is X?", run_answer_eval=True)
+
+    assert response.status.state == "successful"
+    assert response.status.dev_msg == f"{PIPELINE_SUCCESS_DEV_MESSAGE} {ANSWER_EVAL_FAILED_DEV_MESSAGE} RuntimeError : judge is down"
+    assert response.answer.answer_texts == "It is X. [1]"
+    assert response.answer_eval.scores == {}
+
+
+def test_invoke_counts_the_query_llm_tokens_and_cost_of_the_question_only(tmp_path, monkeypatch):
+    """
+    Input: a query layer with a query LLM that already has earlier totals.
+    Output: the Response.
+    What it does: checks query_model holds only this question's tokens and cost.
+    """
+    pipeline = make_cited_pipeline(monkeypatch, tmp_path, "an answer")
+    query_llm_provider = FakeCountingLLMProvider("ollama_chat/query")
+    query_llm_provider.add_call(500, 400, 2.0)
+    pipeline.query_transformation.query_llm_provider = query_llm_provider
+    query_result = pipeline.query_transformation.query("q1", "What is X?")
+
+    def query_with_a_call(question_id, question):
+        query_llm_provider.add_call(30, 9, 0.125)
+        return query_result
+
+    monkeypatch.setattr(pipeline.query_transformation, "query", query_with_a_call)
+
+    response = pipeline.invoke("q1", "What is X?")
+
+    assert response.query_model == Model(llm_model="ollama_chat/query", input_tokens=30, output_tokens=9, cost_usd=0.125)

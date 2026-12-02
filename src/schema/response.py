@@ -1,7 +1,8 @@
 import dataclasses
 
+from schema.answer import Answer
+from schema.answer_eval import AnswerEval
 from schema.citation import Citation
-
 
 @dataclasses.dataclass
 class Latency:
@@ -33,28 +34,29 @@ class Status:
 
 @dataclasses.dataclass
 class Model:
-	# The answer LLM of one question. The name is "" and the tokens are 0 if the answer step did not finish
+	# One LLM of one question: query, answer or judge. The name is "" and the numbers are 0 if it was not used
 	# The LiteLLM model string
 	llm_model: str
-	# The tokens of the call. Both are 0 when the reply was read from the LLM cache
+	# The tokens and cost of its calls, 0 when the replies were read from the LLM cache
 	input_tokens: int
 	output_tokens: int
+	cost_usd: float
 
 
 @dataclasses.dataclass
 class Response:
-	# What the pipeline gives back for one question
-	# The time of the question and of each step
 	latency: Latency
-	# The id of the question
-	question_id: str
-	# The answer text, with the [n] markers the LLM wrote
-	answer_texts: str
-	# The sources of the markers in the answer, in the order they first appear
+
+	question: str
+	query_model: Model
+
+	answer: Answer
+	answer_model: Model
 	citations: list[Citation]
-	# The texts of the chunks the answer was made from
 	retrieved_context_texts: list[str]
-	# How the question ended
+
+	answer_eval_model: Model
+	answer_eval: AnswerEval
+	answer_eval_latency: float
+
 	status: Status
-	# The answer LLM and its tokens
-	model: Model

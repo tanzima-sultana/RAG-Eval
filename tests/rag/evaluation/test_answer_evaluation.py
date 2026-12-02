@@ -16,6 +16,7 @@ from evaluation import answer_evaluation as answer_evaluation_module
 from evaluation.answer_evaluation import ANSWER_METRICS
 from evaluation.answer_evaluation import AnswerEvalLLMCache
 from evaluation.answer_evaluation import AnswerEvaluation
+from evaluation.answer_evaluation import LIVE_ANSWER_METRICS
 from schema.llm import LLMArgs
 
 
@@ -238,6 +239,38 @@ def test_evaluate_reads_the_json_around_other_text(fake_judge_llm, tmp_path):
     answer_evals = answer_evaluation.evaluate(eval_samples, {"e0": "answer"}, {"e0": ["chunk"]})
 
     assert answer_evals[0].scores["correctness"] == 0.75
+
+
+def test_evaluate_live_judges_faithfulness_and_relevance_without_a_reference_answer(fake_judge_llm, tmp_path):
+    """
+    Input: one live question with its answer and contexts.
+    Output: the AnswerEval and the batch the judge got.
+    What it does: checks only the two live metrics are judged, with a prompt that has no reference answer.
+    """
+    answer_evaluation = make_evaluation(tmp_path)
+
+    answer_eval = answer_evaluation.evaluate_live("q1", "Who?", "the answer", ["chunk a", "chunk b"])
+
+    assert answer_eval.question_id == "q1"
+    assert answer_eval.scores == {"faithfulness": 0.5, "relevance": 0.5}
+    assert len(fake_judge_llm.batches) == 1
+    assert len(fake_judge_llm.batches[0]) == len(LIVE_ANSWER_METRICS)
+    assert fake_judge_llm.batches[0][0][1] == "Question: Who?\n\nContext:\nchunk a\n\nchunk b\n\nAnswer: the answer"
+
+
+def test_evaluate_live_leaves_out_a_metric_whose_reply_cannot_be_read(fake_judge_llm, tmp_path, capsys):
+    """
+    Input: an unreadable reply for faithfulness.
+    Output: the AnswerEval.
+    What it does: checks faithfulness is left out instead of scored 0.
+    """
+    answer_evaluation = make_evaluation(tmp_path)
+    fake_judge_llm.replies[(LIVE_ANSWER_METRICS[0][1], "Who?")] = "I think it is good"
+
+    answer_eval = answer_evaluation.evaluate_live("q1", "Who?", "the answer", ["chunk a"])
+
+    assert answer_eval.scores == {"relevance": 0.5}
+    assert "q1 faithfulness, not available" in capsys.readouterr().out
 
 
 def test_answer_eval_llm_cache_gives_the_saved_reply_back(tmp_path):

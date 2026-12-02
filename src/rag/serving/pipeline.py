@@ -6,6 +6,7 @@ import time
 import yaml
 
 from common import constants
+from common.error_messages import ANSWER_EVAL_FAILED_DEV_MESSAGE
 from common.error_messages import PIPELINE_SUCCESS_DEV_MESSAGE
 from common.error_messages import PipelineError
 from common.args import EmbedderArgs
@@ -15,6 +16,7 @@ from common.args import QueryLLMArgs
 from common.args import RetrievalArgs
 from common.args import OllamaArgs
 from common.args import VectorDbArgs
+from evaluation.answer_evaluation import AnswerEvaluation
 from rag.build.chunking.cache import load_chunks
 from rag.build.embedding.embedding import make_embedding_model
 from rag.build.indexing.bm25_indexing import load_bm25_index_from_path
@@ -25,8 +27,11 @@ from rag.serving.context import ContextBuilder
 from rag.serving.prompt import PromptBuilder
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
+from schema.answer import Answer
+from schema.answer_eval import AnswerEval
 from schema.citation import Citation
 from schema.llm import LLMArgs
+from schema.llm import LLMCost
 from schema.response import Latency
 from schema.response import Model
 from schema.response import Response
@@ -45,10 +50,9 @@ DEFAULT_ANSWER = "I do not know"
 class PipelineStartupError(Exception):
 	def __init__(self, pipeline_error: PipelineError, error: Exception):
 		"""
-		Input: pipeline_error, the startup member of PipelineError; error, the error that was raised while building.
+		Input: pipeline_error, the startup error; error, the raised error.
 		Output: nothing.
-		What it does: keeps the member, its client message and its dev message with the error's type and text added. The
-		original error is kept as the cause when this is raised from it.
+		What it does: keeps the client and developer messages of a startup error.
 		"""
 		self.pipeline_error = pipeline_error
 		self.message = pipeline_error.message
@@ -59,15 +63,9 @@ class PipelineStartupError(Exception):
 class Pipeline:
 	def __init__(self, pipeline_config_path: str, best_setup_path: str):
 		"""
-		Input: pipeline_config_path, the path of the pipeline config file; best_setup_path, one best setup file the
-		benchmark saved.
+		Input: pipeline_config_path; best_setup_path.
 		Output: nothing.
-		What it does: builds everything once, so every question reuses it. It reads the pipeline config file and the
-		best setup file, then loads the chunks, the embedding model, the BM25 index and the dense index
-		(FAISS or the vector DB) of the setup, then builds the query layer, with the query folder of the config, and the
-		retrieval layer, with the retrieved folder of the setup, then the context, prompt and answer layers, the answer layer
-		with the answer LLM and cache folder of the config. An error in any part raises PipelineStartupError, named by that
-		part, with the original error as its cause.
+		What it does: loads the indexes and builds every layer once. Raises PipelineStartupError on failure.
 		"""
 		# The part being built, so an error can be named by it
 		startup_error = PipelineError.STARTUP_UNEXPECTED
@@ -83,6 +81,12 @@ class Pipeline:
 				max_tokens=pipeline_config["answer_llm"]["max_tokens"],
 				timeout_seconds=pipeline_config["answer_llm"]["timeout_seconds"]
 			)
+			answer_eval_output_path = pipeline_config["inputs"]["answer_eval_output_path"]
+			answer_eval_llm_args = LLMArgs(
+				llm_model=pipeline_config["answer_eval_llm"]["model"],
+				max_tokens=pipeline_config["answer_eval_llm"]["max_tokens"],
+				timeout_seconds=pipeline_config["answer_eval_llm"]["timeout_seconds"]
+			)
 			ollama_args = OllamaArgs(
 				ollama_api_base=pipeline_config["ollama"]["api_base"],
 				ollama_context_length=pipeline_config["ollama"]["context_length"]
@@ -93,6 +97,7 @@ class Pipeline:
 			with open(best_setup_path, encoding="utf-8") as f:
 				best_setup_dict = json.load(f)
 			setup_dict = best_setup_dict["setup"]
+			self.dataset_name = best_setup_dict["dataset_name"]
 
 			embedder_args = EmbedderArgs(**setup_dict["embedder_args"])
 
@@ -158,20 +163,15 @@ class Pipeline:
 			self.prompt_builder = PromptBuilder()
 			startup_error = PipelineError.STARTUP_LLM
 			self.answer_generator = AnswerGenerator(answer_llm_args, ollama_args, answer_output_path)
+			self.answer_evaluation = AnswerEvaluation(answer_eval_llm_args, ollama_args, answer_eval_output_path)
 		except Exception as error:
 			raise PipelineStartupError(startup_error, error) from error
 
-	def invoke(self, qus_id: str, qus: str) -> Response:
+	def invoke(self, qus_id: str, qus: str, run_answer_eval: bool = False) -> Response:
 		"""
-		Input: qus_id, the id of one question; qus, its text.
-		Output: one Response with the latency, the answer text, its citations, the retrieved context texts, the status and
-		the answer LLM with its tokens. A failed question has the answer "I do not know", empty citations and contexts, and
-		a status holding the client and dev messages of its PipelineError.
-		What it does: checks the id and the question are not empty, makes the queries of the question, retrieves each one,
-		joins their chunks in query order keeping each chunk once, then builds the context, the prompt and the answer. It
-		then finds the [n] markers in the answer and makes a Citation for each, from the chunk of block n: its file name and
-		its pages plus 1. A marker with no block is left out. Each step is timed, also when it fails, and a step that is not
-		reached stays 0.0. It never raises: an error in any step is printed and a failed Response is returned.
+		Input: qus_id, the question's id; qus, its text; run_answer_eval, True to judge the answer.
+		Output: a Response.
+		What it does: answers one question with citations, status, latency and LLM costs. It never raises.
 		"""
 		total_start_time = time.perf_counter()
 		latency = Latency(
@@ -182,20 +182,29 @@ class Pipeline:
 			prompt_seconds=0.0,
 			answer_seconds=0.0
 		)
-		model = Model(llm_model="", input_tokens=0, output_tokens=0)
+		query_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+		answer_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
 		# The step being run, so an error can be named by it
 		current_error = PipelineError.UNEXPECTED_FAILED
 
 		try:
 			if qus_id.strip() == "" or qus.strip() == "":
 				latency.total_seconds = time.perf_counter() - total_start_time
-				return self.make_failed_response(qus_id, PipelineError.QUERY_EMPTY, PipelineError.QUERY_EMPTY.dev_msg, latency, model)
+				return self.make_failed_response(
+					qus_id, qus, PipelineError.QUERY_EMPTY, PipelineError.QUERY_EMPTY.dev_msg, latency, query_model, answer_model
+				)
 
 			# 1. Queries
 			current_error = PipelineError.QUERY_FAILED
 			step_start_time = time.perf_counter()
 			try:
+				# The original query type has no query LLM
+				query_llm_provider = self.query_transformation.query_llm_provider
+				if query_llm_provider is not None:
+					query_cost_before = query_llm_provider.compute_cost()
 				queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus)
+				if query_llm_provider is not None:
+					query_model = self.make_step_model(query_cost_before, query_llm_provider.compute_cost())
 			finally:
 				latency.query_seconds = time.perf_counter() - step_start_time
 
@@ -232,7 +241,10 @@ class Pipeline:
 
 			if len(joined_chunks_by_id) == 0:
 				latency.total_seconds = time.perf_counter() - total_start_time
-				return self.make_failed_response(qus_id, PipelineError.NOTHING_RETRIEVED, PipelineError.NOTHING_RETRIEVED.dev_msg, latency, model)
+				return self.make_failed_response(
+					qus_id, qus, PipelineError.NOTHING_RETRIEVED, PipelineError.NOTHING_RETRIEVED.dev_msg, latency, query_model,
+					answer_model
+				)
 
 			first_retrieved = retrieved_results[0]
 			retrieved = Retrieved(
@@ -266,11 +278,12 @@ class Pipeline:
 			current_error = PipelineError.ANSWER_FAILED
 			step_start_time = time.perf_counter()
 			try:
+				answer_cost_before = self.answer_generator.answer_llm_provider.compute_cost()
 				answer = self.answer_generator.answer(prompt)
+				answer_model = self.make_step_model(answer_cost_before, self.answer_generator.answer_llm_provider.compute_cost())
 			finally:
 				latency.answer_seconds = time.perf_counter() - step_start_time
 			generated_ans = answer.answer_texts
-			model = Model(llm_model=answer.llm_model, input_tokens=answer.input_tokens, output_tokens=answer.output_tokens)
 
 			# 6. Citations: each [n] marker once, in the order it first appears, from the chunk of block n
 			current_error = PipelineError.UNEXPECTED_FAILED
@@ -297,42 +310,82 @@ class Pipeline:
 				))
 
 			latency.total_seconds = time.perf_counter() - total_start_time
+
+			# 7. Answer eval, outside the total latency. A failure leaves the answer successful
+			answer_eval = AnswerEval(question_id=qus_id, scores={})
+			answer_eval_model = Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0)
+			answer_eval_latency = 0.0
+			dev_msg = PIPELINE_SUCCESS_DEV_MESSAGE
+			if run_answer_eval:
+				step_start_time = time.perf_counter()
+				try:
+					judge_llm_provider = self.answer_evaluation.answer_eval_llm_provider
+					judge_cost_before = judge_llm_provider.compute_cost()
+					answer_eval = self.answer_evaluation.evaluate_live(qus_id, qus, generated_ans, retrieved_context_texts)
+					answer_eval_model = self.make_step_model(judge_cost_before, judge_llm_provider.compute_cost())
+				except Exception as error:
+					print(f"Answer eval error : {type(error).__name__} : {error}")
+					dev_msg = f"{PIPELINE_SUCCESS_DEV_MESSAGE} {ANSWER_EVAL_FAILED_DEV_MESSAGE} {type(error).__name__} : {error}"
+				finally:
+					answer_eval_latency = time.perf_counter() - step_start_time
+
 			return Response(
 				latency=latency,
-				question_id=qus_id,
-				answer_texts=generated_ans,
+				question=qus,
+				query_model=query_model,
+				answer=answer,
+				answer_model=answer_model,
 				citations=citations,
 				retrieved_context_texts=retrieved_context_texts,
-				status=Status(state=STATE_SUCCESSFUL, message="", dev_msg=PIPELINE_SUCCESS_DEV_MESSAGE),
-				model=model
+				answer_eval_model=answer_eval_model,
+				answer_eval=answer_eval,
+				answer_eval_latency=answer_eval_latency,
+				status=Status(state=STATE_SUCCESSFUL, message="", dev_msg=dev_msg)
 			)
 		except Exception as error:
 			print(f"Pipeline error : {type(error).__name__} : {error}")
 			dev_msg = f"{current_error.dev_msg} {type(error).__name__} : {error}"
 			latency.total_seconds = time.perf_counter() - total_start_time
-			return self.make_failed_response(qus_id, current_error, dev_msg, latency, model)
+			return self.make_failed_response(qus_id, qus, current_error, dev_msg, latency, query_model, answer_model)
+
+	def make_step_model(self, cost_before: LLMCost, cost_after: LLMCost) -> Model:
+		"""
+		Input: cost_before and cost_after, an LLM's running totals around one step.
+		Output: the Model of that step.
+		What it does: takes the difference of the tokens and cost.
+		"""
+		return Model(
+			llm_model=cost_after.llm_model,
+			input_tokens=cost_after.input_tokens - cost_before.input_tokens,
+			output_tokens=cost_after.output_tokens - cost_before.output_tokens,
+			cost_usd=cost_after.total_cost - cost_before.total_cost
+		)
 
 	def make_failed_response(
 		self,
 		qus_id: str,
+		qus: str,
 		pipeline_error: PipelineError,
 		dev_msg: str,
 		latency: Latency,
-		model: Model
+		query_model: Model,
+		answer_model: Model
 	) -> Response:
 		"""
-		Input: qus_id, the id of the question; pipeline_error, the member of PipelineError it failed with; dev_msg, the
-		developer text; latency, the times so far; model, the answer LLM and its tokens so far.
+		Input: the question id and text, its error, developer message, latency and LLMs.
 		Output: a failed Response.
-		What it does: builds the Response of a failed question, with the default answer, no citations, no contexts and the
-		member's client message.
+		What it does: builds the Response of a failed question.
 		"""
 		return Response(
 			latency=latency,
-			question_id=qus_id,
-			answer_texts=DEFAULT_ANSWER,
+			question=qus,
+			query_model=query_model,
+			answer=Answer(question_id=qus_id, answer_texts=DEFAULT_ANSWER),
+			answer_model=answer_model,
 			citations=[],
 			retrieved_context_texts=[],
-			status=Status(state=STATE_FAILED, message=pipeline_error.message, dev_msg=dev_msg),
-			model=model
+			answer_eval_model=Model(llm_model="", input_tokens=0, output_tokens=0, cost_usd=0.0),
+			answer_eval=AnswerEval(question_id=qus_id, scores={}),
+			answer_eval_latency=0.0,
+			status=Status(state=STATE_FAILED, message=pipeline_error.message, dev_msg=dev_msg)
 		)
