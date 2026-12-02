@@ -224,7 +224,7 @@ def use_fakes(monkeypatch, tmp_path, query_output_path="config/queries"):
             )
             chunks = []
             for chunk_id in record.chunk_ids_by_query_text.get(query.transformed_query, []):
-                chunks.append(types.SimpleNamespace(chunk_id=chunk_id, chunk_texts=f"text of {chunk_id}"))
+                chunks.append(types.SimpleNamespace(chunk_id=chunk_id, chunk_texts=f"text of {chunk_id}", source="report.pdf", page_numbers=[0]))
             retrieved = Retrieved(question_id=query.question_id, reranking=False, top_k=3, rerank_top_k=2, chunks=chunks)
             return retrieved, "hash", "path"
 
