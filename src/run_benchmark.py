@@ -421,50 +421,50 @@ if __name__ == "__main__":
 		query_benchmark_args
 	)
 
-	# The judge of the answers, built once for every best setup
-	answer_evaluation = AnswerEvaluation(
-		make_answer_eval_llm_args(args),
-		make_ollama_args(args),
-		os.path.join(args.output_path, "answer_evals")
-	)
+	# # The judge of the answers, built once for every best setup
+	# answer_evaluation = AnswerEvaluation(
+	# 	make_answer_eval_llm_args(args),
+	# 	make_ollama_args(args),
+	# 	os.path.join(args.output_path, "answer_evals")
+	# )
 
-	# loop over best_setup_paths
-	for best_setup_path in best_setup_paths:
-		print(f"\nBest setup : {best_setup_path}")
-		pipeline = Pipeline(args.pipeline_config_path, best_setup_path)
+	# # loop over best_setup_paths
+	# for best_setup_path in best_setup_paths:
+	# 	print(f"\nBest setup : {best_setup_path}")
+	# 	pipeline = Pipeline(args.pipeline_config_path, best_setup_path)
 
-		answers_by_eval_sample_id = {}
-		retrieved_contexts_by_eval_sample_id = {}
-		responses = []
-		for eval_sample in test_eval_samples:
-			# The live eval stays off: the benchmark judges the answers itself, with the reference answers
-			response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False)
-			responses.append(response)
+	# 	answers_by_eval_sample_id = {}
+	# 	retrieved_contexts_by_eval_sample_id = {}
+	# 	responses = []
+	# 	for eval_sample in test_eval_samples:
+	# 		# The live eval stays off: the benchmark judges the answers itself, with the reference answers
+	# 		response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False)
+	# 		responses.append(response)
 
-			answers_by_eval_sample_id[eval_sample.id] = response.answer.answer_texts
-			retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
-			print(f"Question id : {eval_sample.id}")
-			print(f"Question : {response.question}")
-			print(f"Answer : {response.answer.answer_texts}")
+	# 		answers_by_eval_sample_id[eval_sample.id] = response.answer.answer_texts
+	# 		retrieved_contexts_by_eval_sample_id[eval_sample.id] = response.retrieved_context_texts
+	# 		print(f"Question id : {eval_sample.id}")
+	# 		print(f"Question : {response.question}")
+	# 		print(f"Answer : {response.answer.answer_texts}")
 
-			for citation in response.citations:
-				print(f"Citation : [{citation.number}] {citation.source}, pages {citation.page_numbers}, chunk {citation.chunk_id}")
+	# 		for citation in response.citations:
+	# 			print(f"Citation : [{citation.number}] {citation.source}, pages {citation.page_numbers}, chunk {citation.chunk_id}")
 				
-			print(f"Status : {response.status}")
-			print(f"Latency : {response.latency}")
-			print(f"Query model : {response.query_model}")
-			print(f"Answer model : {response.answer_model}")
-			print(f"Cost USD : {response.cost_usd}")
+	# 		print(f"Status : {response.status}")
+	# 		print(f"Latency : {response.latency}")
+	# 		print(f"Query model : {response.query_model}")
+	# 		print(f"Answer model : {response.answer_model}")
+	# 		print(f"Cost USD : {response.cost_usd}")
 
-		answer_evals = answer_evaluation.evaluate(
-			test_eval_samples,
-			answers_by_eval_sample_id,
-			retrieved_contexts_by_eval_sample_id
-		)
-		for answer_eval in answer_evals:
-			print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
+	# 	answer_evals = answer_evaluation.evaluate(
+	# 		test_eval_samples,
+	# 		answers_by_eval_sample_id,
+	# 		retrieved_contexts_by_eval_sample_id
+	# 	)
+	# 	for answer_eval in answer_evals:
+	# 		print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
 
-		print_test_summary(best_setup_path, responses, answer_evals)
+	# 	print_test_summary(best_setup_path, responses, answer_evals)
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)
