@@ -218,6 +218,75 @@ def test_cached_reply_is_not_counted(paid_api_allowed, make_llm_args, make_ollam
 # ---------- compute_cost ----------
 
 
+# A model whose price depends on the size of one request
+TIERED_MODEL = "anthropic/claude-haiku-5-5"
+
+
+def make_call(input_tokens, output_tokens, cache_read_tokens):
+    """
+    Input: the tokens of one call.
+    Output: one entry of TokenCounter.calls.
+    What it does: builds it with no cache writes.
+    """
+    return {
+        "input_tokens": input_tokens, "output_tokens": output_tokens, "cache_creation_tokens": 0,
+        "cache_read_tokens": cache_read_tokens,
+    }
+
+
+def count_call(token_counter, input_tokens, output_tokens, llm_output):
+    """
+    Input: token_counter; the tokens; llm_output, None for a cached reply.
+    Output: nothing.
+    What it does: hands the counter one finished call.
+    """
+    message = AIMessage(
+        content="ok",
+        usage_metadata={
+            "input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": input_tokens + output_tokens,
+        },
+    )
+    token_counter.on_llm_end(LLMResult(generations=[[ChatGeneration(message=message)]], llm_output=llm_output))
+
+
+@pytest.mark.parametrize("call_sizes, input_price, output_price", [
+    ([60000, 60000, 60000], 0.10, 0.50),
+    ([150000], 0.50, 2.50),
+])
+def test_compute_cost_prices_each_call_by_its_own_size(
+    paid_api_allowed, make_llm_args, make_ollama_args, call_sizes, input_price, output_price
+):
+    """
+    Input: small calls that add up to more than 100,000 tokens, and one call over 100,000 tokens.
+    Output: the LLMCost.
+    What it does: checks the small calls get the low price and the large call the high price.
+    """
+    llm_provider = LLMProvider(make_llm_args(llm_model=TIERED_MODEL), make_ollama_args())
+    for call_size in call_sizes:
+        count_call(llm_provider.token_counter, call_size, 1000, {"token_usage": {}})
+
+    llm_cost = llm_provider.compute_cost()
+
+    expected_cost = (sum(call_sizes) * input_price + len(call_sizes) * 1000 * output_price) / 1000000
+    assert llm_cost.total_cost == pytest.approx(expected_cost)
+    assert llm_cost.input_tokens == sum(call_sizes)
+
+
+def test_compute_cost_adds_nothing_for_a_cached_reply(paid_api_allowed, make_llm_args, make_ollama_args):
+    """
+    Input: one real call and one cached reply.
+    Output: the costs before and after the cached reply.
+    What it does: checks the cached reply changes no cost.
+    """
+    llm_provider = LLMProvider(make_llm_args(llm_model=TIERED_MODEL), make_ollama_args())
+    count_call(llm_provider.token_counter, 1000, 100, {"token_usage": {}})
+    cost_before = llm_provider.compute_cost().total_cost
+
+    count_call(llm_provider.token_counter, 1000, 100, None)
+
+    assert llm_provider.compute_cost().total_cost == cost_before
+
+
 def test_compute_cost_uses_litellm_prices(paid_api_allowed, make_llm_args, make_ollama_args):
     """
     Input: one paid call of 10 input and 20 output tokens.
@@ -246,10 +315,10 @@ def test_compute_cost_prices_cache_reads_at_cache_price(paid_api_allowed, make_l
     What it does: checks cache reads cost less than normal input tokens.
     """
     llm_provider = LLMProvider(make_llm_args(), make_ollama_args())
-    llm_provider.token_counter.input_tokens = 1000
+    llm_provider.token_counter.calls = [make_call(1000, 0, 0)]
     uncached_cost = llm_provider.compute_cost().total_cost
 
-    llm_provider.token_counter.cache_read_tokens = 1000
+    llm_provider.token_counter.calls = [make_call(1000, 0, 1000)]
     cached_cost = llm_provider.compute_cost().total_cost
 
     assert cached_cost < uncached_cost

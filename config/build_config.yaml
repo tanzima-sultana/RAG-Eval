@@ -1,8 +1,8 @@
 # 1. Ingestion
 ingestion:
   dataset_size: 100
-  dataset_name: pdfa-eng-wds
-  input_path: data/pdfa-eng-wds/
+  dataset_name: financebench-10k
+  input_path: data/financebench-10k/
   output_path: outputs/
   document_type: pdf
 

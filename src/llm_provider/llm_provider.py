@@ -26,6 +26,8 @@ class TokenCounter(BaseCallbackHandler):
 		self.cache_creation_tokens = 0
 		self.cache_read_tokens = 0
 		self.output_tokens = 0
+		# The tokens of each call, since a model's price can depend on the size of one request
+		self.calls = []
 
 	def on_llm_end(self, response, **kwargs) -> None:
 		"""
@@ -39,6 +41,7 @@ class TokenCounter(BaseCallbackHandler):
 			return
 
 		self.number_of_calls = self.number_of_calls + 1
+		call = {"input_tokens": 0, "output_tokens": 0, "cache_creation_tokens": 0, "cache_read_tokens": 0}
 		for generation_list in response.generations:
 			for generation in generation_list:
 				message = getattr(generation, "message", None)
@@ -48,8 +51,8 @@ class TokenCounter(BaseCallbackHandler):
 				if usage_metadata is None:
 					continue
 				# input_tokens already includes the cached tokens
-				self.input_tokens = self.input_tokens + usage_metadata["input_tokens"]
-				self.output_tokens = self.output_tokens + usage_metadata["output_tokens"]
+				call["input_tokens"] = call["input_tokens"] + usage_metadata["input_tokens"]
+				call["output_tokens"] = call["output_tokens"] + usage_metadata["output_tokens"]
 
 				# The cached part, when the provider reports it
 				input_token_details = usage_metadata.get("input_token_details")
@@ -57,10 +60,16 @@ class TokenCounter(BaseCallbackHandler):
 					continue
 				cache_creation_tokens = input_token_details.get("cache_creation")
 				if cache_creation_tokens is not None:
-					self.cache_creation_tokens = self.cache_creation_tokens + cache_creation_tokens
+					call["cache_creation_tokens"] = call["cache_creation_tokens"] + cache_creation_tokens
 				cache_read_tokens = input_token_details.get("cache_read")
 				if cache_read_tokens is not None:
-					self.cache_read_tokens = self.cache_read_tokens + cache_read_tokens
+					call["cache_read_tokens"] = call["cache_read_tokens"] + cache_read_tokens
+
+		self.calls.append(call)
+		self.input_tokens = self.input_tokens + call["input_tokens"]
+		self.output_tokens = self.output_tokens + call["output_tokens"]
+		self.cache_creation_tokens = self.cache_creation_tokens + call["cache_creation_tokens"]
+		self.cache_read_tokens = self.cache_read_tokens + call["cache_read_tokens"]
 
 
 class LLMProvider:
@@ -160,21 +169,24 @@ class LLMProvider:
 		"""
 		Input: none.
 		Output: an LLMCost with the calls, tokens and cost of every call made so far, in US dollars.
-		What it does: prices the counted tokens with LiteLLM's price map, prints them and returns them.
+		What it does: prices each call with LiteLLM's price map, prints the totals and returns them.
 		A local Ollama model costs 0.
 		"""
 		llm_model = self.llm_args.llm_model
 		token_counter = self.token_counter
 
-		# prompt_tokens is every input token. LiteLLM prices the cached part of it at the cache prices
-		input_cost, output_cost = litellm.cost_per_token(
-			model=llm_model,
-			prompt_tokens=token_counter.input_tokens,
-			completion_tokens=token_counter.output_tokens,
-			cache_creation_input_tokens=token_counter.cache_creation_tokens,
-			cache_read_input_tokens=token_counter.cache_read_tokens
-		)
-		total_cost = input_cost + output_cost
+		# Each call is priced on its own. prompt_tokens is every input token, and LiteLLM prices its cached part at the
+		# cache prices
+		total_cost = 0.0
+		for call in token_counter.calls:
+			input_cost, output_cost = litellm.cost_per_token(
+				model=llm_model,
+				prompt_tokens=call["input_tokens"],
+				completion_tokens=call["output_tokens"],
+				cache_creation_input_tokens=call["cache_creation_tokens"],
+				cache_read_input_tokens=call["cache_read_tokens"]
+			)
+			total_cost = total_cost + input_cost + output_cost
 
 		print(f"{llm_model} calls : {token_counter.number_of_calls}")
 		print(

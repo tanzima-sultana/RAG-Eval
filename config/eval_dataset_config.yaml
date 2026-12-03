@@ -1,9 +1,9 @@
 # 1. Where the built documents are
 documents:
   output_path: outputs/
-  dataset_name: pdfa-eng-wds
-  dataset_size: 50
-  documents_path:  outputs/pdfa-eng-wds/documents/doc_ids_cd67488a57d6.json  
+  dataset_name: financebench-10k
+  dataset_size: 100
+  documents_path: outputs/financebench-10k/documents/doc_ids_dbb765a792e1.json
 
 # 2. The LLM that writes the eval questions and answers
 eval_dataset_llm:
@@ -20,8 +20,8 @@ eval_dataset_kg_llm:
 # 4. Generation settings
 eval_dataset:
   embedding_model: all-MiniLM-L6-v2   # Local embedding model RAGAS uses to build its knowledge graph
-  n_sample_documents: 5             # Documents randomly picked for RAGAS to generate the QnA from
-  n_evals_requested: 2              # QnA items to generate
+  n_sample_documents: 10            # Documents randomly picked for RAGAS to generate the QnA from
+  n_evals_requested: 100            # QnA items to generate
   sample_documents_seed: 42           # Seed for the document sample, so the same documents are picked every run
   min_document_tokens: 500            # Only documents with more than this many tokens can be sampled for RAGAS
   passage_match_chars: 80             # Characters used to match each generated passage back to its document
