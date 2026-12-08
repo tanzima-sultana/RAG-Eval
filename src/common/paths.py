@@ -327,9 +327,9 @@ def get_query_file_path(query_output_path: str, query_hash: str) -> str:
 
 
 # ------ Retrieval
-def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_hash: str) -> str:
+def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_hash: str, nprobe: int | None, transformed_query: str | None) -> str:
 	"""
-	Input: build_hash; retrieval_args; query_hash.
+	Input: build_hash; retrieval_args; query_hash; nprobe; transformed_query.
 	Output: a 12-character hash.
 	What it does: hashes the build, the query and the retrieval settings.
 	"""
@@ -341,6 +341,10 @@ def get_retrieved_hash(build_hash: str, retrieval_args: RetrievalArgs, query_has
 	if retrieval_args.reranking:
 		hashed_args["rerank_top_k"] = retrieval_args.rerank_top_k
 		hashed_args["cross_encoder_model"] = retrieval_args.cross_encoder_model
+	if nprobe is not None:
+		hashed_args["nprobe"] = nprobe
+	if transformed_query is not None:
+		hashed_args["transformed_query"] = transformed_query
 
 	hashed_args_json = json.dumps(hashed_args, sort_keys=True)
 	return hashlib.sha256(hashed_args_json.encode("utf-8")).hexdigest()[:12]

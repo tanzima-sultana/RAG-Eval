@@ -8,7 +8,7 @@ class RetrievedEval:
 	hit: int
 	# Share of the k chunks that are relevant
 	precision: float
-	# Share of the context passages found
+	# Share of the context passages' words found in the retrieved chunks
 	recall: float
 	# 1 / rank of the first relevant chunk. 0 for a miss
 	mrr: float

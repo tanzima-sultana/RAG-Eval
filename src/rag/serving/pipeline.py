@@ -27,6 +27,7 @@ from rag.serving.context import ContextBuilder
 from rag.serving.prompt import PromptBuilder
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
+from rag.serving.retrieval.single_retrieval import fuse_retrieved_chunks
 from schema.answer import Answer
 from schema.answer_eval import AnswerEval
 from schema.citation import Citation
@@ -138,7 +139,8 @@ class Pipeline:
 				self.dense_index = load_faiss_index_from_path(
 					faiss_args.faiss_type,
 					faiss_args.index_path,
-					self.embedding_model
+					self.embedding_model,
+					faiss_args.nprobe
 				)
 			elif self.dense_index_type == "VECTORDB":
 				self.dense_index = load_vectordb_from_path(
@@ -208,7 +210,7 @@ class Pipeline:
 			finally:
 				latency.query_seconds = time.perf_counter() - step_start_time
 
-			# 2. Retrieve each query, one at a time, then join their chunks in query order, each chunk once
+			# 2. Retrieve each query, one at a time, then fuse their results into one list, best first
 			current_error = PipelineError.RETRIEVAL_FAILED
 			step_start_time = time.perf_counter()
 			try:
@@ -231,15 +233,11 @@ class Pipeline:
 					)
 					retrieved_results.append(retrieve_result[0])
 
-				joined_chunks_by_id = {}
-				for retrieved_result in retrieved_results:
-					for chunk in retrieved_result.chunks:
-						if chunk.chunk_id not in joined_chunks_by_id:
-							joined_chunks_by_id[chunk.chunk_id] = chunk
+				fused_chunks = fuse_retrieved_chunks(retrieved_results)
 			finally:
 				latency.retrieval_seconds = time.perf_counter() - step_start_time
 
-			if len(joined_chunks_by_id) == 0:
+			if len(fused_chunks) == 0:
 				latency.total_seconds = time.perf_counter() - total_start_time
 				return self.make_failed_response(
 					qus_id, qus, PipelineError.NOTHING_RETRIEVED, PipelineError.NOTHING_RETRIEVED.dev_msg, latency, query_model,
@@ -247,12 +245,15 @@ class Pipeline:
 				)
 
 			first_retrieved = retrieved_results[0]
+			serving_top_k = first_retrieved.top_k
+			if first_retrieved.reranking:
+				serving_top_k = first_retrieved.rerank_top_k
 			retrieved = Retrieved(
 				question_id=first_retrieved.question_id,
 				reranking=first_retrieved.reranking,
 				top_k=first_retrieved.top_k,
 				rerank_top_k=first_retrieved.rerank_top_k,
-				chunks=list(joined_chunks_by_id.values())
+				chunks=fused_chunks[:serving_top_k]
 			)
 
 			# 3. Context

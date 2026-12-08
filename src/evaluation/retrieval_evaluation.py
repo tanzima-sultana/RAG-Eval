@@ -7,29 +7,38 @@ from schema.retrieved_eval import RetrievedEval
 
 
 class RetrievalEvaluation:
+	def __init__(self, rerank_top_k: int):
+		"""
+		Input: rerank_top_k, the number of chunks to score.
+		Output: nothing.
+		What it does: keeps the number every result is scored on.
+		"""
+		self.rerank_top_k = rerank_top_k
+
 	def evaluate(self, retrieved: Retrieved, eval_sample: EvalSample) -> RetrievedEval:
 		"""
 		Input: retrieved; eval_sample.
 		Output: a RetrievedEval.
-		What it does: scores one retrieved result at chunk level: hit, precision, recall, MRR and nDCG.
+		What it does: scores the first rerank_top_k chunks: hit, precision, recall, MRR and nDCG.
 		"""
-		# 1. The number of chunks the retrieval was asked for
-		k = retrieved.top_k
-		if retrieved.reranking:
-			k = retrieved.rerank_top_k
+		# 1. The chunks to score
+		evaluated_chunks = retrieved.chunks[:self.rerank_top_k]
 
-		# 2. Split each context passage into its lowercase words
+		# 2. The lowercase words of each context passage, and of all of them together
 		passage_word_sets = []
+		all_passage_words = set()
 		for passage in eval_sample.context:
-			passage_word_sets.append(set(passage.lower().split()))
+			passage_word_set = set(passage.lower().split())
+			passage_word_sets.append(passage_word_set)
+			all_passage_words.update(passage_word_set)
 
-		# 3. Go over the chunks best first, counting the relevant ones and the passages they come from
+		# 3. Go over the chunks best first, collecting their words and counting the relevant ones
 		relevant_count = 0
 		first_relevant_rank = 0
 		dcg = 0.0
-		found_passage_positions = set()
-		for position in range(len(retrieved.chunks)):
-			chunk = retrieved.chunks[position]
+		retrieved_words = set()
+		for position in range(len(evaluated_chunks)):
+			chunk = evaluated_chunks[position]
 			document_id = chunk.chunk_id.split("_", 1)[0]
 			if document_id not in eval_sample.doc_ids:
 				continue
@@ -37,14 +46,14 @@ class RetrievalEvaluation:
 			chunk_word_set = set(chunk.chunk_texts.lower().split())
 			if len(chunk_word_set) == 0:
 				continue
+			retrieved_words.update(chunk_word_set)
 
 			is_relevant = False
-			for passage_position in range(len(passage_word_sets)):
-				shared_words = chunk_word_set & passage_word_sets[passage_position]
+			for passage_word_set in passage_word_sets:
+				shared_words = chunk_word_set & passage_word_set
 				overlap = len(shared_words) / len(chunk_word_set)
 				if overlap >= constants.CHUNK_CONTEXT_OVERLAP_THRESHOLD:
 					is_relevant = True
-					found_passage_positions.add(passage_position)
 			if not is_relevant:
 				continue
 
@@ -69,12 +78,12 @@ class RetrievalEvaluation:
 			ndcg = dcg / ideal_dcg
 
 		recall = 0.0
-		if len(passage_word_sets) > 0:
-			recall = len(found_passage_positions) / len(passage_word_sets)
+		if len(all_passage_words) > 0:
+			recall = len(all_passage_words & retrieved_words) / len(all_passage_words)
 
 		retrieved_eval = RetrievedEval(
 			hit=hit,
-			precision=relevant_count / k,
+			precision=relevant_count / self.rerank_top_k,
 			recall=recall,
 			mrr=mrr,
 			ndcg=ndcg,

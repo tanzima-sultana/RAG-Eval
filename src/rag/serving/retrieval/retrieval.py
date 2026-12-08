@@ -89,7 +89,13 @@ class Retrieval:
 			)
 
 		# 2. Load the saved result
-		retrieved_hash = paths.get_retrieved_hash(build_hash, self.retrieval_args, query_hash)
+		nprobe = None
+		if dense_index_type == "FAISS" and dense_index.index_type == constants.FAISS_IVF_INDEX:
+			nprobe = dense_index.vector_store.index.nprobe
+		transformed_query = None
+		if query.query_type == constants.REWRITTEN_QUERY or query.query_type == constants.HYDE_QUERY:
+			transformed_query = query.transformed_query
+		retrieved_hash = paths.get_retrieved_hash(build_hash, self.retrieval_args, query_hash, nprobe, transformed_query)
 		retrieved_path = paths.get_retrieved_file_path(self.retrieved_output_path, retrieved_hash)
 		retrieved = load_retrieved(retrieved_path, query.question_id)
 		if retrieved is not None:

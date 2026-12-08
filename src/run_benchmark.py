@@ -32,10 +32,12 @@ from rag.build.manifest import load_build_manifests
 from rag.serving.pipeline import Pipeline
 from rag.serving.query.query import QueryTransformation
 from rag.serving.retrieval.retrieval import Retrieval
+from rag.serving.retrieval.single_retrieval import fuse_retrieved_chunks
 from schema.eval_dataset_metadata import EvalDatasetMetadata
 from schema.answer_eval import AnswerEval
 from schema.manifest import BuildManifest
 from schema.response import Response
+from schema.retrieved import Retrieved
 from schema.setup import Setup
 
 
@@ -249,12 +251,14 @@ def run_benchmark(
 			dense_index_type = "FAISS"
 			faiss_args = FaissArgs(
 				faiss_type=build_manifest.faiss_index_entry.faiss_type,
-				index_path=build_manifest.faiss_index_entry.path
+				index_path=build_manifest.faiss_index_entry.path,
+				nprobe=args.nprobe
 			)
 			dense_index = load_faiss_index_from_path(
 				build_manifest.faiss_index_entry.faiss_type,
 				build_manifest.faiss_index_entry.path,
-				embedding_model
+				embedding_model,
+				faiss_args.nprobe
 			)
 
 		vectordb_args = None
@@ -272,7 +276,7 @@ def run_benchmark(
 
 		# The retrieved results of every reranking value, for the queries of every query type
 		retrieved_output_path = os.path.join(args.output_path, "retrieved")
-		retrieval_evaluation = RetrievalEvaluation()
+		retrieval_evaluation = RetrievalEvaluation(args.rerank_top_k)
 		retrieval_benchmark_args = make_retrieval_benchmark_args(args)
 		for reranking in retrieval_benchmark_args.reranking_values:
 			print(f"\nReranking : {reranking}")
@@ -287,6 +291,7 @@ def run_benchmark(
 
 					queries, query_hashes, query_paths = queries_by_eval_sample_id[eval_sample.id][query_type_index]
 
+					retrieved_results = []
 					for query_index in range(len(queries)):
 
 						# A HyDE answer the LLM refused to write is not searched
@@ -304,29 +309,39 @@ def run_benchmark(
 							dense_index_type
 						)
 						retrieved_count += 1
-						retrieved_eval = retrieval_evaluation.evaluate(retrieved, eval_sample)
+						retrieved_results.append(retrieved)
 
-						# Setup
-						# build hash, embedder_args, chunk_hash, chunk_path, bm25_index_path, dense_index_type, faiss_args, vectordb_args,
-						# query_args, query_output_path, retrieval_args, retrieved_output_path, retrieved_eval
-						setup_hash = paths.get_setup_hash(build_manifest.build_hash, query_args, retrieval_args)
-						setup = Setup(
-							setup_hash=setup_hash,
-							build_hash=build_manifest.build_hash,
-							embedder_args=build_manifest.embedder,
-							chunk_hash=build_manifest.chunk_entry.hash,
-							chunk_path=build_manifest.chunk_entry.path,
-							bm25_index_path=build_manifest.bm25_index_entry.path,
-							dense_index_type=dense_index_type,
-							faiss_args=faiss_args,
-							vectordb_args=vectordb_args,
-							query_args=query_args,
-							query_output_path=query_output_path,
-							retrieval_args=retrieval_args,
-							retrieved_output_path=retrieved_output_path,
-							retrieved_eval=retrieved_eval
-						)
-						setups.append(setup)
+					# One result per question. With nothing retrieved it scores 0
+					fused_retrieved = Retrieved(
+						question_id=eval_sample.id,
+						reranking=retrieval_args.reranking,
+						top_k=retrieval_args.top_k,
+						rerank_top_k=retrieval_args.rerank_top_k,
+						chunks=fuse_retrieved_chunks(retrieved_results)
+					)
+					retrieved_eval = retrieval_evaluation.evaluate(fused_retrieved, eval_sample)
+
+					# Setup
+					# build hash, embedder_args, chunk_hash, chunk_path, bm25_index_path, dense_index_type, faiss_args, vectordb_args,
+					# query_args, query_output_path, retrieval_args, retrieved_output_path, retrieved_eval
+					setup_hash = paths.get_setup_hash(build_manifest.build_hash, query_args, retrieval_args)
+					setup = Setup(
+						setup_hash=setup_hash,
+						build_hash=build_manifest.build_hash,
+						embedder_args=build_manifest.embedder,
+						chunk_hash=build_manifest.chunk_entry.hash,
+						chunk_path=build_manifest.chunk_entry.path,
+						bm25_index_path=build_manifest.bm25_index_entry.path,
+						dense_index_type=dense_index_type,
+						faiss_args=faiss_args,
+						vectordb_args=vectordb_args,
+						query_args=query_args,
+						query_output_path=query_output_path,
+						retrieval_args=retrieval_args,
+						retrieved_output_path=retrieved_output_path,
+						retrieved_eval=retrieved_eval
+					)
+					setups.append(setup)
 
 				print(f"Query type : {query_benchmark_args.query_types[query_type_index]}, retrieved : {retrieved_count}")
 

@@ -277,6 +277,8 @@ class FaissArgs:
 	faiss_type: str
 	# The folder the build saved the FAISS index in
 	index_path: str
+	# Groups a FAISS IVF index searches for each query. None in older setup files
+	nprobe: int | None = None
 
 
 @dataclasses.dataclass
@@ -697,6 +699,8 @@ def parse_benchmark_config() -> argparse.Namespace:
 		help="Cross-encoder that reranks, used only with reranking")
 	parser.add_argument("--setup.n_top_setups", dest="n_top_setups", type=int, required=True,
 		help="Number of top setups the benchmark keeps and saves")
+	parser.add_argument("--faiss_search.nprobe", dest="nprobe", type=int, required=True,
+		help="Groups a FAISS IVF index searches for each query")
 	parser.add_argument("--answer_eval_llm.model", dest="answer_eval_llm_model", type=str, required=True,
 		help="LiteLLM model that judges the answers, e.g. ollama_chat/llama3.1:8b")
 	parser.add_argument("--answer_eval_llm.max_tokens", dest="answer_eval_llm_max_tokens", type=int, required=True,

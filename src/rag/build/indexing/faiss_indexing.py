@@ -84,9 +84,9 @@ def load_saved_faiss_index(index_type: str, chunks: dict[str, Chunk], index_fold
 	)
 
 
-def load_faiss_index_from_path(index_type: str, index_folder: str, embedding_model: Embeddings) -> FaissIndex:
+def load_faiss_index_from_path(index_type: str, index_folder: str, embedding_model: Embeddings, nprobe: int | None) -> FaissIndex:
 	"""
-	Input: index_type; index_folder; embedding_model.
+	Input: index_type; index_folder; embedding_model; nprobe.
 	Output: a FaissIndex.
 	What it does: loads a saved FAISS index from its folder, for serving.
 	"""
@@ -96,6 +96,8 @@ def load_faiss_index_from_path(index_type: str, index_folder: str, embedding_mod
 		raise FileNotFoundError(f"No saved {index_type} index in {index_folder}. Run scripts/build.sh first.")
 	# index.pkl is read with pickle. It was written by this code, so allow_dangerous_deserialization is safe here
 	vector_store = FAISS.load_local(index_folder, embedding_model, allow_dangerous_deserialization=True)
+	if index_type == constants.FAISS_IVF_INDEX and nprobe is not None:
+		vector_store.index.nprobe = nprobe
 	print(f"{index_type} index loaded : {index_folder}")
 	return FaissIndex(
 		index_type=index_type,

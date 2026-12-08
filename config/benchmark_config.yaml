@@ -28,6 +28,10 @@ retrieval:
   rerank_top_k: 5                                             # Chunks kept after the cross-encoder reranks the top_k chunks
   cross_encoder_model: cross-encoder/ms-marco-MiniLM-L-6-v2   # Cross-encoder that reranks, used only with reranking
 
+# FAISS search
+faiss_search:
+  nprobe: 8                   # Groups a FAISS IVF index searches for each query
+
 # 5. Setup
 setup:
   n_top_setups: 1
