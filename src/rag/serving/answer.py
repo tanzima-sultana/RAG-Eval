@@ -91,14 +91,14 @@ class AnswerGenerator:
 		)
 		self.answer_llm_provider.chat_model.cache = AnswerLLMCache(os.path.join(answer_output_path, ".langchain.db"), settings_key)
 
-	def answer(self, prompt: Prompt) -> Answer:
+	def answer(self, prompt: Prompt, use_cache: bool = True) -> Answer:
 		"""
-		Input: prompt, the Prompt of one question.
+		Input: prompt, the Prompt of one question; use_cache, False to neither read nor save a cached reply.
 		Output: the Answer of the question.
 		What it does: sends the system prompt and the user prompt to the answer LLM, prints its calls, tokens and running
 		cost, and returns its reply. A reply read from the cache is not counted and costs 0.
 		"""
-		response = self.answer_llm_provider.generate(prompt.system_prompt, prompt.user_prompt)
+		response = self.answer_llm_provider.generate(prompt.system_prompt, prompt.user_prompt, use_cache)
 		self.answer_llm_provider.compute_cost()
 
 		answer = Answer(

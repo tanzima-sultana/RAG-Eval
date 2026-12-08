@@ -453,7 +453,7 @@ if __name__ == "__main__":
 	# 	responses = []
 	# 	for eval_sample in test_eval_samples:
 	# 		# The live eval stays off: the benchmark judges the answers itself, with the reference answers
-	# 		response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False)
+	# 		response = pipeline.invoke(eval_sample.id, eval_sample.qus, run_answer_eval=False, use_cache=True)
 	# 		responses.append(response)
 
 	# 		answers_by_eval_sample_id[eval_sample.id] = response.answer.answer_texts

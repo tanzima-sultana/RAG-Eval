@@ -71,10 +71,11 @@ class Retrieval:
 		embedding_model: Embeddings,
 		bm25_index: Bm25Index,
 		dense_index,
-		dense_index_type: str
+		dense_index_type: str,
+		use_cache: bool = True
 	) -> tuple[Retrieved, str, str]:
 		"""
-		Input: query; its hash; build_hash; chunks; embedding_model; the indexes.
+		Input: query; its hash; build_hash; chunks; embedding_model; the indexes; use_cache, False to neither read nor save.
 		Output: (Retrieved, hash, path).
 		What it does: loads the saved result, or searches, reranks if on, and saves it.
 		"""
@@ -97,7 +98,9 @@ class Retrieval:
 			transformed_query = query.transformed_query
 		retrieved_hash = paths.get_retrieved_hash(build_hash, self.retrieval_args, query_hash, nprobe, transformed_query)
 		retrieved_path = paths.get_retrieved_file_path(self.retrieved_output_path, retrieved_hash)
-		retrieved = load_retrieved(retrieved_path, query.question_id)
+		retrieved = None
+		if use_cache:
+			retrieved = load_retrieved(retrieved_path, query.question_id)
 		if retrieved is not None:
 			return retrieved, retrieved_hash, retrieved_path
 
@@ -122,5 +125,6 @@ class Retrieval:
 			rerank_top_k=rerank_top_k,
 			chunks=documents_to_chunks(documents, chunks)
 		)
-		save_retrieved(retrieved_path, retrieved)
+		if use_cache:
+			save_retrieved(retrieved_path, retrieved)
 		return retrieved, retrieved_hash, retrieved_path

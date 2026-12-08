@@ -81,9 +81,9 @@ class QueryTransformation:
 				f"\"{constants.REWRITTEN_QUERY}\", \"{constants.MULTI_QUERY}\" or \"{constants.HYDE_QUERY}\"."
 			)
 
-	def query(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
+	def query(self, question_id: str, question: str, use_cache: bool = True) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question.
+		Input: question_id; question; use_cache, False to neither read nor save the cache.
 		Output: (queries, hashes, paths).
 		What it does: makes or loads the queries of the configured query type.
 		"""
@@ -96,13 +96,13 @@ class QueryTransformation:
 		# 2. The query type is decided once, here
 		query_type = self.query_args.query_type
 		if query_type == constants.ORIGINAL_QUERY:
-			result = self.query_original(question_id, question)
+			result = self.query_original(question_id, question, use_cache)
 		elif query_type == constants.REWRITTEN_QUERY:
-			result = self.query_rewritten(question_id, question)
+			result = self.query_rewritten(question_id, question, use_cache)
 		elif query_type == constants.MULTI_QUERY:
-			result = self.query_multi(question_id, question)
+			result = self.query_multi(question_id, question, use_cache)
 		else:
-			result = self.query_hyde(question_id, question)
+			result = self.query_hyde(question_id, question, use_cache)
 
 		# 3. The cost is the running total of every call so far
 		if self.query_llm_provider is not None:
@@ -127,9 +127,9 @@ class QueryTransformation:
 			results[question_id] = self.query(question_id, questions[index])
 		return results
 
-	def query_original(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
+	def query_original(self, question_id: str, question: str, use_cache: bool) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question, its text.
+		Input: question_id; question, its text; use_cache.
 		Output: ([Query], [hash], [path]) of the original query, one item in each list.
 		What it does: hashes the question and the settings, loads the saved query if there is one, otherwise makes it
 		without an LLM and saves it.
@@ -137,15 +137,18 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path, question_id)
+		query = None
+		if use_cache:
+			query = load_query(query_path, question_id)
 		if query is None:
 			query = make_original_query(self.query_args, question_id, question)
-			save_query(query_path, query)
+			if use_cache:
+				save_query(query_path, query)
 		return [query], [query_hash], [query_path]
 
-	def query_rewritten(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
+	def query_rewritten(self, question_id: str, question: str, use_cache: bool) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question, its text.
+		Input: question_id; question, its text; use_cache.
 		Output: ([Query], [hash], [path]) of the rewritten query, one item in each list.
 		What it does: hashes the question and the settings, loads the saved query if there is one, otherwise asks the
 		query LLM to rewrite the question and saves the query.
@@ -153,15 +156,18 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path, question_id)
+		query = None
+		if use_cache:
+			query = load_query(query_path, question_id)
 		if query is None:
-			query = make_rewritten_query(self.query_args, question_id, question, self.query_llm_provider)
-			save_query(query_path, query)
+			query = make_rewritten_query(self.query_args, question_id, question, self.query_llm_provider, use_cache)
+			if use_cache:
+				save_query(query_path, query)
 		return [query], [query_hash], [query_path]
 
-	def query_hyde(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
+	def query_hyde(self, question_id: str, question: str, use_cache: bool) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question, its text.
+		Input: question_id; question, its text; use_cache.
 		Output: ([Query], [hash], [path]) of the HyDE query, one item in each list.
 		What it does: hashes the question and the settings, loads the saved query if there is one, otherwise asks the
 		query LLM for a hypothetical answer and saves the query. Prints 1 if the LLM refused, otherwise 0.
@@ -169,10 +175,13 @@ class QueryTransformation:
 		query_hash = paths.get_query_hash(self.query_args, question)
 		query_path = paths.get_query_file_path(self.query_output_path, query_hash)
 
-		query = load_query(query_path, question_id)
+		query = None
+		if use_cache:
+			query = load_query(query_path, question_id)
 		if query is None:
-			query = make_hyde_query(self.query_args, question_id, question, self.query_llm_provider)
-			save_query(query_path, query)
+			query = make_hyde_query(self.query_args, question_id, question, self.query_llm_provider, use_cache)
+			if use_cache:
+				save_query(query_path, query)
 
 		hyde_dont_know_count = 0
 		if query.transformed_query == constants.I_DONT_KNOW:
@@ -180,20 +189,21 @@ class QueryTransformation:
 		print(f"HyDE I don't know : {hyde_dont_know_count}")
 		return [query], [query_hash], [query_path]
 
-	def query_multi(self, question_id: str, question: str) -> tuple[list[Query], list[str], list[str]]:
+	def query_multi(self, question_id: str, question: str, use_cache: bool) -> tuple[list[Query], list[str], list[str]]:
 		"""
-		Input: question_id; question.
+		Input: question_id; question; use_cache, False to neither read nor save the cache.
 		Output: (queries, hashes, paths).
 		What it does: asks the LLM for the phrasings and saves each as a query.
 		"""
-		queries = make_multi_queries(self.query_args, question_id, question, self.query_llm_provider)
+		queries = make_multi_queries(self.query_args, question_id, question, self.query_llm_provider, use_cache)
 
 		query_hashes = []
 		query_paths = []
 		for query in queries:
 			query_hash = paths.get_query_hash(self.query_args, query.transformed_query)
 			query_path = paths.get_query_file_path(self.query_output_path, query_hash)
-			save_query(query_path, query)
+			if use_cache:
+				save_query(query_path, query)
 			query_hashes.append(query_hash)
 			query_paths.append(query_path)
 

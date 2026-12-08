@@ -77,6 +77,7 @@ class Pipeline:
 				pipeline_config = yaml.safe_load(f)
 			query_output_path = pipeline_config["inputs"]["query_output_path"]
 			answer_output_path = pipeline_config["inputs"]["answer_output_path"]
+			self.use_cache = pipeline_config["cache"]["use_cache"]
 			answer_llm_args = LLMArgs(
 				llm_model=pipeline_config["answer_llm"]["model"],
 				max_tokens=pipeline_config["answer_llm"]["max_tokens"],
@@ -169,12 +170,15 @@ class Pipeline:
 		except Exception as error:
 			raise PipelineStartupError(startup_error, error) from error
 
-	def invoke(self, qus_id: str, qus: str, run_answer_eval: bool = False) -> Response:
+	def invoke(self, qus_id: str, qus: str, run_answer_eval: bool = False, use_cache: bool | None = None) -> Response:
 		"""
-		Input: qus_id, the question's id; qus, its text; run_answer_eval, True to judge the answer.
+		Input: qus_id, the question's id; qus, its text; run_answer_eval, True to judge the answer; use_cache, None to use the config value.
 		Output: a Response.
 		What it does: answers one question with citations, status, latency and LLM costs. It never raises.
 		"""
+		if use_cache is None:
+			use_cache = self.use_cache
+
 		total_start_time = time.perf_counter()
 		latency = Latency(
 			total_seconds=0.0,
@@ -204,7 +208,7 @@ class Pipeline:
 				query_llm_provider = self.query_transformation.query_llm_provider
 				if query_llm_provider is not None:
 					query_cost_before = query_llm_provider.compute_cost()
-				queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus)
+				queries, query_hashes, query_paths = self.query_transformation.query(qus_id, qus, use_cache)
 				if query_llm_provider is not None:
 					query_model = self.make_step_model(query_cost_before, query_llm_provider.compute_cost())
 			finally:
@@ -229,7 +233,8 @@ class Pipeline:
 						self.embedding_model,
 						self.bm25_index,
 						self.dense_index,
-						self.dense_index_type
+						self.dense_index_type,
+						use_cache
 					)
 					retrieved_results.append(retrieve_result[0])
 
@@ -280,7 +285,7 @@ class Pipeline:
 			step_start_time = time.perf_counter()
 			try:
 				answer_cost_before = self.answer_generator.answer_llm_provider.compute_cost()
-				answer = self.answer_generator.answer(prompt)
+				answer = self.answer_generator.answer(prompt, use_cache)
 				answer_model = self.make_step_model(answer_cost_before, self.answer_generator.answer_llm_provider.compute_cost())
 			finally:
 				latency.answer_seconds = time.perf_counter() - step_start_time

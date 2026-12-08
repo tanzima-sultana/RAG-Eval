@@ -103,9 +103,9 @@ class LLMProvider:
 				callbacks=[self.token_counter]
 			)
 
-	def generate(self, system_prompt: str, user_prompt: str) -> LLMResponse:
+	def generate(self, system_prompt: str, user_prompt: str, use_cache: bool = True) -> LLMResponse:
 		"""
-		Input: system_prompt; user_prompt.
+		Input: system_prompt; user_prompt; use_cache, False to neither read nor save a cached reply.
 		Output: an LLMResponse.
 		What it does: asks the model once. Tokens are 0 for a cached reply.
 		"""
@@ -115,7 +115,10 @@ class LLMProvider:
 		messages.append(("user", user_prompt))
 
 		number_of_calls_before = self.token_counter.number_of_calls
-		response = self.chat_model.invoke(messages)
+		chat_model = self.chat_model
+		if not use_cache:
+			chat_model = self.chat_model.model_copy(update={"cache": False})
+		response = chat_model.invoke(messages)
 
 		# A reply from the LLM cache spent no tokens: the token counter did not count a call for it
 		input_tokens = 0

@@ -23,3 +23,7 @@ answer_eval_llm:
 ollama:
   api_base: http://localhost:11434
   context_length: 32768
+
+# 5. Cache
+cache:
+  use_cache: true             # false reads nothing from cache and saves nothing
