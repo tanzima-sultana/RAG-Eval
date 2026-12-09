@@ -36,6 +36,7 @@ from schema.manifest import EmbeddingEntry
 from schema.manifest import FaissEntry
 from schema.manifest import IngestionEntry
 from schema.manifest import VectorDbEntry
+from schema.retrieved_eval import LevelEval
 from schema.retrieved_eval import RetrievedEval
 
 
@@ -353,13 +354,23 @@ def use_fake_benchmark_steps(monkeypatch, manifests, eval_samples):
         Stand-in for RetrievalEvaluation: gives one fixed eval.
         """
 
-        def evaluate(self, retrieved, eval_sample):
+        def __init__(self, rerank_top_k):
+            """
+            Input: rerank_top_k.
+            Output: nothing.
+            What it does: keeps rerank_top_k, which the trace reads.
+            """
+            self.rerank_top_k = rerank_top_k
+
+        def evaluate(self, retrieved, eval_sample, build_chunks):
             """
             Input: the arguments of evaluate.
             Output: a RetrievedEval with fixed scores.
             What it does: nothing else.
             """
-            return RetrievedEval(hit=1, precision=0.5, recall=1.0, mrr=1.0, ndcg=1.0, first_relevant_rank=1)
+            chunk_level = LevelEval(hit=1, precision=0.5, recall=1.0, mrr=1.0, ndcg=1.0, first_relevant_rank=1)
+            doc_level = LevelEval(hit=1, precision=1.0, recall=1.0, mrr=1.0, ndcg=1.0, first_relevant_rank=1)
+            return RetrievedEval(chunk_level=chunk_level, doc_level=doc_level)
 
     def fake_rank_setups(setups, n_top_setups, output_path, dataset_name):
         """
@@ -630,7 +641,8 @@ def test_run_benchmark_fills_each_setup_from_the_manifest_and_the_paths(tmp_path
     assert setup.vectordb_args is None
     assert setup.query_output_path == os.path.join(str(tmp_path), "queries")
     assert setup.retrieved_output_path == os.path.join(str(tmp_path), "retrieved")
-    assert setup.retrieved_eval.recall == 1.0
+    assert setup.retrieved_eval.chunk_level.recall == 1.0
+    assert setup.retrieved_eval.doc_level.precision == 1.0
     assert setup.setup_hash == paths.get_setup_hash(setup.build_hash, setup.query_args, setup.retrieval_args)
 
 

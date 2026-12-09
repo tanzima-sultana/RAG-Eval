@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 import random
@@ -229,6 +230,13 @@ def run_benchmark(
 	start_time = time.time()
 
 	setups = []
+
+	# The question trace, written once at the end. Each question, query and chunk text is stored once and the
+	# setup and question records refer to them by id
+	trace_questions = {}
+	trace_queries = {}
+	trace_chunks = {}
+	trace_setup_question_records = []
 	for build_manifest in build_manifests:
 		print(f"\nBuild hash : {build_manifest.build_hash}")
 
@@ -292,6 +300,7 @@ def run_benchmark(
 					queries, query_hashes, query_paths = queries_by_eval_sample_id[eval_sample.id][query_type_index]
 
 					retrieved_results = []
+					query_trace_records = []
 					for query_index in range(len(queries)):
 
 						# A HyDE answer the LLM refused to write is not searched
@@ -311,6 +320,20 @@ def run_benchmark(
 						retrieved_count += 1
 						retrieved_results.append(retrieved)
 
+						query_hash = query_hashes[query_index]
+						trace_queries[query_hash] = {
+							"query_type": queries[query_index].query_type,
+							"transformed_query": queries[query_index].transformed_query
+						}
+						query_chunk_ids = []
+						for chunk in retrieved.chunks:
+							query_chunk_ids.append(chunk.chunk_id)
+							trace_chunks[chunk.chunk_id] = chunk.chunk_texts
+						query_trace_records.append({
+							"query_hash": query_hash,
+							"retrieved_chunk_ids": query_chunk_ids
+						})
+
 					# One result per question. With nothing retrieved it scores 0
 					fused_retrieved = Retrieved(
 						question_id=eval_sample.id,
@@ -319,7 +342,7 @@ def run_benchmark(
 						rerank_top_k=retrieval_args.rerank_top_k,
 						chunks=fuse_retrieved_chunks(retrieved_results)
 					)
-					retrieved_eval = retrieval_evaluation.evaluate(fused_retrieved, eval_sample)
+					retrieved_eval = retrieval_evaluation.evaluate(fused_retrieved, eval_sample, chunks)
 
 					# Setup
 					# build hash, embedder_args, chunk_hash, chunk_path, bm25_index_path, dense_index_type, faiss_args, vectordb_args,
@@ -343,10 +366,62 @@ def run_benchmark(
 					)
 					setups.append(setup)
 
+					# Print the chunk-level and doc-level scores of this setup and question
+					chunk_level = retrieved_eval.chunk_level
+					doc_level = retrieved_eval.doc_level
+					print(
+						f"Eval : setup {setup_hash} | question {eval_sample.id} | reranking {retrieval_args.reranking} | "
+						f"query type {query_type} | "
+						f"chunk hit {chunk_level.hit} | chunk precision {chunk_level.precision} | "
+						f"chunk recall {chunk_level.recall} | chunk mrr {chunk_level.mrr} | chunk ndcg {chunk_level.ndcg} | "
+						f"chunk first_relevant_rank {chunk_level.first_relevant_rank} | "
+						f"doc hit {doc_level.hit} | doc precision {doc_level.precision} | "
+						f"doc recall {doc_level.recall} | doc mrr {doc_level.mrr} | doc ndcg {doc_level.ndcg} | "
+						f"doc first_relevant_rank {doc_level.first_relevant_rank}"
+					)
+
+					# Question trace record: the question, its context passages, then this setup's queries, fused chunks and evals
+					trace_questions[eval_sample.id] = {
+						"question": eval_sample.qus,
+						"answer": eval_sample.ans,
+						"context_passages": eval_sample.context,
+						"doc_ids": eval_sample.doc_ids
+					}
+					fused_chunk_ids = []
+					for chunk in fused_retrieved.chunks:
+						fused_chunk_ids.append(chunk.chunk_id)
+						trace_chunks[chunk.chunk_id] = chunk.chunk_texts
+					trace_setup_question_records.append({
+						"setup_hash": setup_hash,
+						"build_hash": build_manifest.build_hash,
+						"reranking": retrieval_args.reranking,
+						"query_type": query_type,
+						"question_id": eval_sample.id,
+						"queries": query_trace_records,
+						"fused_chunk_ids": fused_chunk_ids,
+						"scored_chunk_count": retrieval_evaluation.rerank_top_k,
+						"retrieved_eval": dataclasses.asdict(retrieved_eval)
+					})
+
 				print(f"Query type : {query_benchmark_args.query_types[query_type_index]}, retrieved : {retrieved_count}")
 
 	elapsed_time = time.time() - start_time
 	print("\nLoad build setups time : ", elapsed_time)
+
+	# The question trace files
+	trace_folder = os.path.join("log", "question_trace")
+	os.makedirs(trace_folder, exist_ok=True)
+	trace_files = [
+		("questions.json", trace_questions),
+		("queries.json", trace_queries),
+		("chunks.json", trace_chunks),
+		("setup_question_records.json", trace_setup_question_records)
+	]
+	for trace_file_name, trace_content in trace_files:
+		trace_file_path = os.path.join(trace_folder, trace_file_name)
+		with open(trace_file_path, "w") as trace_file:
+			json.dump(trace_content, trace_file, indent=1)
+		print(f"Question trace saved : {trace_file_path}")
 
 	# 2. Rank the setups; the ranking saves the top ones, one file each, and returns the paths of those files
 	print("\n\nSetup ranking")

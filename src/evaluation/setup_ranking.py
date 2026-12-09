@@ -11,7 +11,7 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 	"""
 	Input: setups; n_top_setups; output_path; dataset_name.
 	Output: the file paths of the best setups, best first.
-	What it does: ranks the setups by mean recall then MRR and saves the top ones.
+	What it does: ranks the setups by mean chunk recall, then mean doc recall, then mean chunk MRR, and saves the top ones.
 	"""
 	if n_top_setups < 1:
 		raise ValueError(f"n_top_setups ({n_top_setups}) must be at least 1.")
@@ -29,29 +29,56 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 	setup_scores = []
 	for setup_hash in setup_hashes:
 		grouped_setups = setups_by_hash[setup_hash]
-		hit_sum = 0.0
-		recall_sum = 0.0
-		mrr_sum = 0.0
-		ndcg_sum = 0.0
+		chunk_hit_sum = 0.0
+		chunk_precision_sum = 0.0
+		chunk_recall_sum = 0.0
+		chunk_mrr_sum = 0.0
+		chunk_ndcg_sum = 0.0
+		chunk_first_relevant_rank_sum = 0.0
+		doc_hit_sum = 0.0
+		doc_precision_sum = 0.0
+		doc_recall_sum = 0.0
+		doc_mrr_sum = 0.0
+		doc_ndcg_sum = 0.0
+		doc_first_relevant_rank_sum = 0.0
 		for grouped_setup in grouped_setups:
-			hit_sum = hit_sum + grouped_setup.retrieved_eval.hit
-			recall_sum = recall_sum + grouped_setup.retrieved_eval.recall
-			mrr_sum = mrr_sum + grouped_setup.retrieved_eval.mrr
-			ndcg_sum = ndcg_sum + grouped_setup.retrieved_eval.ndcg
+			chunk_level = grouped_setup.retrieved_eval.chunk_level
+			chunk_hit_sum = chunk_hit_sum + chunk_level.hit
+			chunk_precision_sum = chunk_precision_sum + chunk_level.precision
+			chunk_recall_sum = chunk_recall_sum + chunk_level.recall
+			chunk_mrr_sum = chunk_mrr_sum + chunk_level.mrr
+			chunk_ndcg_sum = chunk_ndcg_sum + chunk_level.ndcg
+			chunk_first_relevant_rank_sum = chunk_first_relevant_rank_sum + chunk_level.first_relevant_rank
+
+			doc_level = grouped_setup.retrieved_eval.doc_level
+			doc_hit_sum = doc_hit_sum + doc_level.hit
+			doc_precision_sum = doc_precision_sum + doc_level.precision
+			doc_recall_sum = doc_recall_sum + doc_level.recall
+			doc_mrr_sum = doc_mrr_sum + doc_level.mrr
+			doc_ndcg_sum = doc_ndcg_sum + doc_level.ndcg
+			doc_first_relevant_rank_sum = doc_first_relevant_rank_sum + doc_level.first_relevant_rank
 		queries_count = len(grouped_setups)
 		setup_scores.append(SetupScore(
 			setup=grouped_setups[0],
 			queries_count=queries_count,
-			mean_hit=hit_sum / queries_count,
-			mean_recall=recall_sum / queries_count,
-			mean_mrr=mrr_sum / queries_count,
-			mean_ndcg=ndcg_sum / queries_count
+			mean_chunk_hit=chunk_hit_sum / queries_count,
+			mean_chunk_precision=chunk_precision_sum / queries_count,
+			mean_chunk_recall=chunk_recall_sum / queries_count,
+			mean_chunk_mrr=chunk_mrr_sum / queries_count,
+			mean_chunk_ndcg=chunk_ndcg_sum / queries_count,
+			mean_chunk_first_relevant_rank=chunk_first_relevant_rank_sum / queries_count,
+			mean_doc_hit=doc_hit_sum / queries_count,
+			mean_doc_precision=doc_precision_sum / queries_count,
+			mean_doc_recall=doc_recall_sum / queries_count,
+			mean_doc_mrr=doc_mrr_sum / queries_count,
+			mean_doc_ndcg=doc_ndcg_sum / queries_count,
+			mean_doc_first_relevant_rank=doc_first_relevant_rank_sum / queries_count
 		))
 
-	# 3. Rank by mean recall, then mean MRR. The sort is stable, so equal scores keep the setup order
+	# 3. Rank by mean chunk recall, then mean doc recall, then mean chunk MRR. The sort is stable, so equal scores keep the setup order
 	ranked_setup_scores = sorted(
 		setup_scores,
-		key=lambda setup_score: (setup_score.mean_recall, setup_score.mean_mrr),
+		key=lambda setup_score: (setup_score.mean_chunk_recall, setup_score.mean_doc_recall, setup_score.mean_chunk_mrr),
 		reverse=True
 	)
 
@@ -61,8 +88,13 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 	for rank in range(len(top_setup_scores)):
 		setup_score = top_setup_scores[rank]
 		print(
-			f"{rank + 1}. {setup_score.setup.setup_hash} : recall {setup_score.mean_recall:.4f}, "
-			f"mrr {setup_score.mean_mrr:.4f}, ndcg {setup_score.mean_ndcg:.4f}, hit {setup_score.mean_hit:.4f} "
+			f"{rank + 1}. {setup_score.setup.setup_hash} : "
+			f"chunk hit {setup_score.mean_chunk_hit:.4f}, precision {setup_score.mean_chunk_precision:.4f}, "
+			f"recall {setup_score.mean_chunk_recall:.4f}, mrr {setup_score.mean_chunk_mrr:.4f}, "
+			f"ndcg {setup_score.mean_chunk_ndcg:.4f}, first_relevant_rank {setup_score.mean_chunk_first_relevant_rank:.4f} | "
+			f"doc hit {setup_score.mean_doc_hit:.4f}, precision {setup_score.mean_doc_precision:.4f}, "
+			f"recall {setup_score.mean_doc_recall:.4f}, mrr {setup_score.mean_doc_mrr:.4f}, "
+			f"ndcg {setup_score.mean_doc_ndcg:.4f}, first_relevant_rank {setup_score.mean_doc_first_relevant_rank:.4f} "
 			f"over {setup_score.queries_count} queries"
 		)
 
@@ -80,10 +112,18 @@ def rank_setups(setups: list[Setup], n_top_setups: int, output_path: str, datase
 		saved_dict["dataset_name"] = dataset_name
 		saved_dict["rank"] = rank + 1
 		saved_dict["queries_count"] = setup_score.queries_count
-		saved_dict["mean_hit"] = setup_score.mean_hit
-		saved_dict["mean_recall"] = setup_score.mean_recall
-		saved_dict["mean_mrr"] = setup_score.mean_mrr
-		saved_dict["mean_ndcg"] = setup_score.mean_ndcg
+		saved_dict["mean_chunk_hit"] = setup_score.mean_chunk_hit
+		saved_dict["mean_chunk_precision"] = setup_score.mean_chunk_precision
+		saved_dict["mean_chunk_recall"] = setup_score.mean_chunk_recall
+		saved_dict["mean_chunk_mrr"] = setup_score.mean_chunk_mrr
+		saved_dict["mean_chunk_ndcg"] = setup_score.mean_chunk_ndcg
+		saved_dict["mean_chunk_first_relevant_rank"] = setup_score.mean_chunk_first_relevant_rank
+		saved_dict["mean_doc_hit"] = setup_score.mean_doc_hit
+		saved_dict["mean_doc_precision"] = setup_score.mean_doc_precision
+		saved_dict["mean_doc_recall"] = setup_score.mean_doc_recall
+		saved_dict["mean_doc_mrr"] = setup_score.mean_doc_mrr
+		saved_dict["mean_doc_ndcg"] = setup_score.mean_doc_ndcg
+		saved_dict["mean_doc_first_relevant_rank"] = setup_score.mean_doc_first_relevant_rank
 		saved_dict["setup"] = setup_dict
 
 		setup_file_path = paths.get_setup_file_path(setup_path, setup_score.setup.setup_hash)

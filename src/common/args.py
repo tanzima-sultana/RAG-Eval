@@ -432,6 +432,106 @@ def parse_eval_dataset_config() -> argparse.Namespace:
 
 
 @dataclasses.dataclass
+class Finance10kConverterArgs:
+	# The settings of the finance_10k block of the eval dataset converter config
+	# The downloaded FinanceBench questions, one JSON per line
+	questions_path: str
+	# Root output folder, and the dataset the build and the benchmark use
+	output_path: str
+	dataset_name: str
+	dataset_size: int
+	# The document list the build saved, doc_ids_{input hash}.json; its first dataset_size documents are ours
+	documents_path: str
+	# Questions picked from filings that are not ours, the seed of that pick, and the answer they are given
+	n_unanswerable: int
+	unanswerable_seed: int
+	unanswerable_answer: str
+	# The llm and llm_model fields of every eval sample
+	llm: str
+	llm_model: str
+	# The eval dataset files are eval_dataset_{file_suffix}.json and eval_dataset_{file_suffix}_metadata.json
+	file_suffix: str
+
+
+def make_finance_10k_converter_args(parsed_args: argparse.Namespace) -> Finance10kConverterArgs:
+	"""
+	Input: parsed_args, the argparse.Namespace returned by parse_eval_dataset_converter_config().
+	Output: a Finance10kConverterArgs holding the finance_10k settings.
+	What it does: copies the finance_10k settings into one object.
+	"""
+	finance_10k_args = Finance10kConverterArgs(
+		questions_path=parsed_args.finance_10k_questions_path,
+		output_path=parsed_args.finance_10k_output_path,
+		dataset_name=parsed_args.finance_10k_dataset_name,
+		dataset_size=parsed_args.finance_10k_dataset_size,
+		documents_path=parsed_args.finance_10k_documents_path,
+		n_unanswerable=parsed_args.finance_10k_n_unanswerable,
+		unanswerable_seed=parsed_args.finance_10k_unanswerable_seed,
+		unanswerable_answer=parsed_args.finance_10k_unanswerable_answer,
+		llm=parsed_args.finance_10k_llm,
+		llm_model=parsed_args.finance_10k_llm_model,
+		file_suffix=parsed_args.finance_10k_file_suffix
+	)
+	return finance_10k_args
+
+
+def parse_eval_dataset_converter_config() -> argparse.Namespace:
+	"""
+	Input: none. Reads --config and any override flags from the command line.
+	Output: an argparse.Namespace with one attribute per setting, named {section}_{key}.
+	What it does: reads the eval dataset converter config file, turns each {section: {key: value}} into the flag
+	--{section}.{key} and parses them. Flags given after --config override the file.
+	"""
+	# 1. Get the config file path. The other command line flags are overrides
+	config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+	config_parser.add_argument("--config", type=str, required=True, help="YAML config file, e.g. config/eval_dataset_converter_config.yaml")
+	config_args, override_arguments = config_parser.parse_known_args()
+
+	with open(config_args.config, encoding="utf-8") as config_file:
+		config = yaml.safe_load(config_file)
+
+	# 2. Turn each setting of the file into its flag
+	config_arguments = []
+	for section in config:
+		section_settings = config[section]
+		if not isinstance(section_settings, dict):
+			raise ValueError(f"{section} in {config_args.config} must be a section holding settings.")
+		for key in section_settings:
+			config_arguments.append(f"--{section}.{key}")
+			config_arguments.append(str(section_settings[key]))
+
+	# 3. Parse the file's flags and then the overrides, so an override replaces the file's value
+	parser = argparse.ArgumentParser(description="Eval dataset converter parameters", allow_abbrev=False)
+	parser.add_argument("--eval_dataset_converter.converter", dest="eval_dataset_converter_converter", type=str, required=True,
+		help="Which converter to run, e.g. finance_10k")
+	parser.add_argument("--finance_10k.questions_path", dest="finance_10k_questions_path", type=str, required=True,
+		help="The downloaded FinanceBench questions, one JSON per line")
+	parser.add_argument("--finance_10k.output_path", dest="finance_10k_output_path", type=str, required=True,
+		help="Root output folder")
+	parser.add_argument("--finance_10k.dataset_name", dest="finance_10k_dataset_name", type=str, required=True,
+		help="Dataset name the build and the benchmark use, e.g. financebench-10k")
+	parser.add_argument("--finance_10k.dataset_size", dest="finance_10k_dataset_size", type=int, required=True,
+		help="Which saved document set; its first dataset_size documents are ours")
+	parser.add_argument("--finance_10k.documents_path", dest="finance_10k_documents_path", type=str, required=True,
+		help="The document list the build saved, doc_ids_{input hash}.json")
+	parser.add_argument("--finance_10k.n_unanswerable", dest="finance_10k_n_unanswerable", type=int, required=True,
+		help="Questions picked from filings that are not ours")
+	parser.add_argument("--finance_10k.unanswerable_seed", dest="finance_10k_unanswerable_seed", type=int, required=True,
+		help="Seed for that pick, so the same questions are picked every run")
+	parser.add_argument("--finance_10k.unanswerable_answer", dest="finance_10k_unanswerable_answer", type=str, required=True,
+		help="The answer given to those questions")
+	parser.add_argument("--finance_10k.llm", dest="finance_10k_llm", type=str, required=True,
+		help="The llm field of every eval sample")
+	parser.add_argument("--finance_10k.llm_model", dest="finance_10k_llm_model", type=str, required=True,
+		help="The llm_model field of every eval sample")
+	parser.add_argument("--finance_10k.file_suffix", dest="finance_10k_file_suffix", type=str, required=True,
+		help="Suffix of the eval dataset file names, e.g. finance_10k")
+
+	parsed_args = parser.parse_args(config_arguments + override_arguments)
+	return parsed_args
+
+
+@dataclasses.dataclass
 class QueryLLMArgs:
 	# A LiteLLM model string, "{provider}/{model}", e.g. ollama_chat/llama3.1:8b
 	llm_model: str

@@ -35,7 +35,15 @@ class SetupScore:
 	# One setup and the means of its scores over all of its queries
 	setup: Setup
 	queries_count: int
-	mean_hit: float
-	mean_recall: float
-	mean_mrr: float
-	mean_ndcg: float
+	mean_chunk_hit: float
+	mean_chunk_precision: float
+	mean_chunk_recall: float
+	mean_chunk_mrr: float
+	mean_chunk_ndcg: float
+	mean_chunk_first_relevant_rank: float
+	mean_doc_hit: float
+	mean_doc_precision: float
+	mean_doc_recall: float
+	mean_doc_mrr: float
+	mean_doc_ndcg: float
+	mean_doc_first_relevant_rank: float

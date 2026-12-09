@@ -16,6 +16,7 @@ from common.args import QueryArgs
 from common.args import QueryLLMArgs
 from common.args import RetrievalArgs
 from evaluation.setup_ranking import rank_setups
+from schema.retrieved_eval import LevelEval
 from schema.retrieved_eval import RetrievedEval
 from schema.setup import Setup
 
@@ -45,14 +46,14 @@ def make_retrieval_args(reranking=False):
     return RetrievalArgs(reranking=reranking, top_k=20, rerank_top_k=5, cross_encoder_model="fake-cross-encoder")
 
 
-def make_setup(setup_hash, recall, mrr, reranking=False):
+def make_setup(setup_hash, recall, mrr, reranking=False, doc_recall=0.0):
     """
-    Input: setup_hash; recall and mrr, the chunk level scores of the one query; reranking.
+    Input: setup_hash; recall and mrr, the chunk level scores of the one query; reranking; doc_recall, its doc level recall.
     Output: a Setup holding the RetrievedEval of one query.
-    What it does: builds one entry of the list the benchmark ranks. Only the setup hash and the four scores are used
+    What it does: builds one entry of the list the benchmark ranks. Only the setup hash and the three scores are used
     by the ranking, the other fields are fixed test values.
     """
-    retrieved_eval = RetrievedEval(
+    chunk_level = LevelEval(
         hit=1,
         precision=0.0,
         recall=recall,
@@ -60,6 +61,15 @@ def make_setup(setup_hash, recall, mrr, reranking=False):
         ndcg=0.5,
         first_relevant_rank=1,
     )
+    doc_level = LevelEval(
+        hit=1,
+        precision=0.0,
+        recall=doc_recall,
+        mrr=1.0,
+        ndcg=0.5,
+        first_relevant_rank=1,
+    )
+    retrieved_eval = RetrievedEval(chunk_level=chunk_level, doc_level=doc_level)
     embedder_args = EmbedderArgs(
         embedding_provider="huggingface",
         model_name="fake-model",
@@ -159,6 +169,22 @@ def test_rank_setups_breaks_equal_recall_by_mrr(tmp_path):
     assert get_setup_hashes(top_setups) == ["high_mrr", "low_mrr"]
 
 
+def test_rank_setups_breaks_equal_chunk_recall_by_doc_recall_before_mrr(tmp_path):
+    """
+    Input: two setups with the same mean chunk recall, the first with the higher doc recall and the lower MRR.
+    Output: the top setups.
+    What it does: checks doc recall is looked at before MRR.
+    """
+    setups = [
+        make_setup("high_mrr", 0.5, 0.9, doc_recall=0.4),
+        make_setup("high_doc_recall", 0.5, 0.2, doc_recall=0.8),
+    ]
+
+    top_setups = rank_setups(setups, 2, str(tmp_path), "dataset")
+
+    assert get_setup_hashes(top_setups) == ["high_doc_recall", "high_mrr"]
+
+
 def test_rank_setups_ranks_plain_and_reranked_together(tmp_path):
     """
     Input: a plain and a reranked setup, the reranked one scoring lower.
@@ -245,8 +271,8 @@ def test_rank_setups_saves_rank_scores_and_setup_without_the_retrieved_eval(tmp_
     """
     Input: two top setups saved, the second with two queries.
     Output: the saved file of the second.
-    What it does: checks the file holds its rank, query count, four means and its setup with the setup hash, and does
-    not hold the per-query retrieved eval.
+    What it does: checks the file holds its rank, query count, the chunk level and doc level means and its setup with
+    the setup hash, and does not hold the per-query retrieved eval.
     """
     setups = [
         make_setup("aaa", 0.9, 0.5),
@@ -262,10 +288,18 @@ def test_rank_setups_saves_rank_scores_and_setup_without_the_retrieved_eval(tmp_
     assert saved_dict["dataset_name"] == "dataset"
     assert saved_dict["rank"] == 2
     assert saved_dict["queries_count"] == 2
-    assert saved_dict["mean_recall"] == pytest.approx(0.5)
-    assert saved_dict["mean_mrr"] == pytest.approx(0.3)
-    assert saved_dict["mean_ndcg"] == pytest.approx(0.5)
-    assert saved_dict["mean_hit"] == pytest.approx(1.0)
+    assert saved_dict["mean_chunk_recall"] == pytest.approx(0.5)
+    assert saved_dict["mean_chunk_mrr"] == pytest.approx(0.3)
+    assert saved_dict["mean_chunk_ndcg"] == pytest.approx(0.5)
+    assert saved_dict["mean_chunk_hit"] == pytest.approx(1.0)
+    assert saved_dict["mean_chunk_precision"] == pytest.approx(0.0)
+    assert saved_dict["mean_chunk_first_relevant_rank"] == pytest.approx(1.0)
+    assert saved_dict["mean_doc_recall"] == pytest.approx(0.0)
+    assert saved_dict["mean_doc_mrr"] == pytest.approx(1.0)
+    assert saved_dict["mean_doc_ndcg"] == pytest.approx(0.5)
+    assert saved_dict["mean_doc_hit"] == pytest.approx(1.0)
+    assert saved_dict["mean_doc_precision"] == pytest.approx(0.0)
+    assert saved_dict["mean_doc_first_relevant_rank"] == pytest.approx(1.0)
     assert saved_dict["setup"]["setup_hash"] == "bbb"
     assert saved_dict["setup"]["build_hash"] == "testbuildhash"
     assert "retrieved_eval" not in saved_dict["setup"]

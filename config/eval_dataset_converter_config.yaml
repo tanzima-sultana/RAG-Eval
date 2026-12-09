@@ -1,0 +1,17 @@
+# 1. Which converter to run. One block below holds the settings of each converter
+eval_dataset_converter:
+  converter: finance_10k    # finance_10k
+
+# 2. finance_10k: FinanceBench questions of our documents, plus questions our documents cannot answer
+finance_10k:
+  questions_path: data/eval_dataset/financebench_merged.jsonl                                 # The downloaded FinanceBench questions
+  output_path: outputs/                                                                       # Root output folder
+  dataset_name: financebench-10k                                                              # The dataset the build and the benchmark use
+  dataset_size: 100                                                                           # Which saved document set; its first dataset_size documents are ours
+  documents_path: outputs/financebench-10k/documents/doc_ids_dbb765a792e1.json               # The document list the build saved
+  n_unanswerable: 2                                                                           # Questions picked from FinanceBench filings that are not ours
+  unanswerable_seed: 37                                                                       # Seed for that pick, so the same questions are picked every run
+  unanswerable_answer: "I don't know"                                                         # The answer given to those questions
+  llm: none                                                                                   # No LLM wrote these questions
+  llm_model: none
+  file_suffix: finance_10k                                                                    # Files are eval_dataset_{suffix}.json and eval_dataset_{suffix}_metadata.json
