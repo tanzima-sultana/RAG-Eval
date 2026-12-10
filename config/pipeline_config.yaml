@@ -9,13 +9,13 @@ inputs:
 
 # 2. The answer LLM
 answer_llm:
-  model: ollama_chat/llama3.1:8b
+  model: gemini/gemini-3.5-flash-lite
   max_tokens: 16000           # Maximum output tokens per call
   timeout_seconds: 180        # Seconds before one call times out
 
 # 3. The LLM that judges an answer, used only when invoke is asked to evaluate
 answer_eval_llm:
-  model: ollama_chat/llama3.1:8b
+  model: openai/gpt-4.1-mini
   max_tokens: 16000           # Maximum output tokens per call
   timeout_seconds: 180        # Seconds before one call times out
 
