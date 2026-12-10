@@ -362,7 +362,8 @@ def run_benchmark(
 						query_output_path=query_output_path,
 						retrieval_args=retrieval_args,
 						retrieved_output_path=retrieved_output_path,
-						retrieved_eval=retrieved_eval
+						retrieved_eval=retrieved_eval,
+						question_id=eval_sample.id
 					)
 					setups.append(setup)
 
@@ -373,7 +374,7 @@ def run_benchmark(
 						f"Eval : setup {setup_hash} | question {eval_sample.id} | reranking {retrieval_args.reranking} | "
 						f"query type {query_type} | "
 						f"chunk hit {chunk_level.hit} | chunk precision {chunk_level.precision} | "
-						f"chunk recall {chunk_level.recall} | chunk mrr {chunk_level.mrr} | chunk ndcg {chunk_level.ndcg} | "
+						f"passage recall {chunk_level.passage_recall} | chunk mrr {chunk_level.mrr} | chunk ndcg {chunk_level.ndcg} | "
 						f"chunk first_relevant_rank {chunk_level.first_relevant_rank} | "
 						f"doc hit {doc_level.hit} | doc precision {doc_level.precision} | "
 						f"doc recall {doc_level.recall} | doc mrr {doc_level.mrr} | doc ndcg {doc_level.ndcg} | "

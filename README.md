@@ -9,8 +9,8 @@ It runs on real-world finance 10-K PDF filings.
 - **Indexing:** 5 indexes (FAISS flat, IVF and HNSW, BM25 and Qdrant).
 - **Query transformation:** 4 query types (original, rewritten, multi-query and HyDE).
 - **Retrieval:** Hybrid, with dense and BM25 search, and cross-encoder reranking.
-- **Benchmark:** All setup combinations are evaluated and top ones are saved for later service (e.g. FastAPI).
-- **Evaluation:** Retrieved chunks are scored on hit, precision, recall, MRR, nDCG and first relevant rank at chunk and doc level. Generated answers are scored on correctness, faithfulness and relevance.
+- **Benchmark:** All setup combinations are evaluated and ranked, each is tested for a tie with the best (paired bootstrap with Holm correction), and the top ones are saved for later service (e.g. FastAPI).
+- **Evaluation:** Retrieved chunks are scored on hit, precision, MRR, nDCG and first relevant rank at chunk and doc level, plus passage recall and doc recall. Generated answers are scored on correctness, faithfulness and relevance.
 - **Eval sets:** Synthetic questions from RAGAS and questions from FinanceBench.
 - **Citations:** Answers cite their sources by file name and page.
 - **Grounded answers:** The model replies "I do not know" when the context has no answer.
@@ -21,13 +21,13 @@ It runs on real-world finance 10-K PDF filings.
 - **RAGAS (synthetic questions generated for this project)**
   - Best setup: fixed chunks, FAISS HNSW + BM25, multi-query, reranking.
   - 102 eval questions (76 validation, 26 test) from 10 of the 100 filings.
-  - Doc recall 0.68, answer correctness 0.39.
-  - The right document was retrieved for most validation questions, but 15 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
+  - Doc recall 0.66, answer correctness 0.54.
+  - The right document was retrieved for most validation questions, and 10 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
 - **[FinanceBench](https://huggingface.co/datasets/PatronusAI/financebench) (questions from Patronus AI)**
-  - Best setup: semantic chunks, FAISS IVF + BM25, original query, no reranking.
+  - Best setup: fixed chunks, FAISS IVF + BM25, HyDE, no reranking.
   - 60 eval questions (45 validation, 15 test): 58 from 26 of the 100 filings, and 2 unanswerable ones added for this project.
-  - Doc recall 0.33, answer correctness 0.10.
-  - Retrieval often picked another filing of the same company, which lowered recall, and 13 of 15 test answers were "I do not know", which lowered correctness.
+  - Doc recall 0.38, answer correctness 0.13.
+  - 13 of 15 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
 
 
 ## Architecture
@@ -157,15 +157,37 @@ setup is ranked by its retrieval scores. On the test set, the best setups genera
 This way the final scores come from questions that were not used to choose the setup.
 *Trade-off:* With a small test set, one question can move the final scores noticeably.
 
-**5. Retrieval scored at chunk level and document level:**
-Document level shows whether the right filing was retrieved, and chunk level shows whether the evidence itself was
-retrieved. A chunk is relevant when it comes from the right filing and at least half of its words are in an evidence
-passage. Every setup is scored on the same number of top chunks, with or without reranking, so that the setups can be
-compared.
-*Trade-off:* Matching by words can mark a chunk as not relevant when the evidence passage is much shorter than the
-chunk.
+**5. Evaluation metrics:**
+Finding the right document does not mean finding the right text in it, so retrieval is scored in three ways. Every
+setup is scored on its top 5 chunks (a config setting), so that setups can be compared.
 
-**6. A schema for each layer:**
+**Document level: did we get the right document?** A chunk counts as relevant if it comes from the right document.
+
+**Chunk level: did we get the right chunk texts?** A chunk counts as relevant if it comes from the right document and
+its text matches a source passage by word pairs: it holds at least half of the passage, or at least half of it is in
+the passage (chunks with at least 20 word pairs).
+
+**Passage recall: how much of the source text did we get?** The share of source passages that the top chunk texts
+cover together, where covered means at least half of a passage's word pairs.
+
+Setups are ranked on passage recall, because it measures how much of the source text the top chunks retrieved, and
+it divides by the number of source passages, which is the same for every setup. This makes setups with different
+chunk types and overlaps comparable. Chunk recall divides by the number of relevant chunks in the build, which
+changes with the chunking, so each setup would be measured against a different total. Document recall only shows
+whether the right document was found, not whether the right text in it was retrieved.
+
+Ties in passage recall are broken by chunk nDCG, then document hit. A paired bootstrap with the Holm correction shows
+which setups are tied with the best, because a small gap can be chance.
+
+*Trade-off:* Matching by word pairs can miss a chunk that says the same thing in other words.
+
+**6. Setups are chosen on retrieval scores:**
+The benchmark builds many setups, and generating and judging answers for each of them would cost too much. Setups are
+therefore ranked on their retrieval scores on the validation set, and only the best ones generate answers on the test
+set.
+*Trade-off:* A setup that ranks lower on retrieval might have given better answers.
+
+**7. A schema for each layer:**
 Each layer has a schema for its data, so that the data it passes on always has the same format. The eval samples have
 one too. Synthetic questions are generated and then saved in that schema. Questions from other sources are converted so
 that they all maintain the same schema.
@@ -209,9 +231,12 @@ The metrics at each level are:
 - *First relevant rank:* the position of the first relevant chunk. A miss counts as 0.
   - Chunk level: the first chunk that matches a source passage.
   - Doc level: the first chunk from a source document.
+- *Passage recall:* the share of a question's source passages that are covered. A passage is covered if at least half
+  of its word pairs are in the top chunks from the source documents, taken together.
 
 **Setup ranking:**
-Setups are ranked on the validation set by chunk recall. Ties are broken by doc recall and then chunk MRR.
+Setups are ranked on the validation set by passage recall. Ties are broken by chunk nDCG and then doc hit. Each
+setup is also tested for a tie with the best one, using a paired bootstrap with the Holm correction.
 
 **Answer metrics:**
 The judge scores each answer from 0 to 1. A reply from the judge that cannot be read scores 0. A score from an unreadable reply is left out.
@@ -224,8 +249,6 @@ The judge scores each answer from 0 to 1. A reply from the judge that cannot be 
 *Without a reference answer (serving, such as a FastAPI service):*
 - *Faithfulness:* how much of the answer the context supports.
 - *Relevance:* how well the answer addresses the question.
-
-
 
 **Judge:**
 GPT-4.1-mini is the judge. It comes from a different provider than the question writer (Claude) and the answer writer
@@ -243,6 +266,9 @@ The benchmark compares 432 setups:
 Each setup was scored on its top 5 chunks, using the validation questions (75% of each eval set). The top setups are
 below.
 
+Chunk and doc scores shown with chunk recall are from the previous run, under the earlier relevance rule. Passage recall
+and the tables ranked by it are from the current run.
+
 **RAGAS:**
 
 | Chunk (overlap) | Index | Query | Reranking | Chunk hit | Chunk recall | Chunk MRR | Doc hit | Doc recall |
@@ -254,6 +280,18 @@ below.
 | fixed (32) | FAISS IVF (16) | rewritten | yes | 0.671 | 0.084 | 0.471 | 0.737 | 0.620 |
 
 All five use fixed chunks and reranking. The scores of the five are close.
+
+**RAGAS, ranked by passage recall:**
+
+| Chunk (overlap) | Index | Query | Reranking | Passage recall | Chunk MRR | Doc hit | Doc recall |
+|---|---|---|---|---|---|---|---|
+| fixed (128) | FAISS HNSW | multi | yes | 0.080 | 0.485 | 0.789 | 0.657 |
+| semantic (32) | FAISS flat | original | no | 0.079 | 0.384 | 0.711 | 0.629 |
+| semantic (32) | Qdrant | original | no | 0.079 | 0.378 | 0.697 | 0.616 |
+| semantic (32) | FAISS HNSW | original | no | 0.079 | 0.376 | 0.711 | 0.629 |
+| fixed (128) | FAISS flat | original | yes | 0.077 | 0.510 | 0.842 | 0.711 |
+
+All other 431 setups are tied with the first one on passage recall.
 
 **FinanceBench:**
 
@@ -268,62 +306,74 @@ All five use fixed chunks and reranking. The scores of the five are close.
 The scores are low for two reasons. Retrieval often picks another filing of the same company. Some source passages are
 also too short to make any chunk relevant.
 
+**FinanceBench, ranked by passage recall:**
+
+| Chunk (overlap) | Index | Query | Reranking | Passage recall | Chunk MRR | Doc hit | Doc recall |
+|---|---|---|---|---|---|---|---|
+| fixed (64) | FAISS IVF (8) | HyDE | no | 0.133 | 0.071 | 0.378 | 0.378 |
+| fixed (64) | FAISS IVF (16) | HyDE | no | 0.133 | 0.071 | 0.378 | 0.378 |
+| fixed (64) | FAISS HNSW | HyDE | no | 0.133 | 0.066 | 0.444 | 0.444 |
+| fixed (64) | FAISS flat | HyDE | no | 0.133 | 0.066 | 0.400 | 0.400 |
+| fixed (64) | Qdrant | HyDE | no | 0.133 | 0.066 | 0.400 | 0.400 |
+
+All other 431 setups are tied with the first one on passage recall.
+
 Each table below changes one setting. The other settings stay at the best setup of that eval set. All searches are
 hybrid, with BM25 added to the index.
 
 **Chunk type:**
 
-| Chunk type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
-|---|---|---|---|---|
-| Fixed | 0.087 | 0.681 | 0.024 | 0.333 |
-| Sentence | 0.053 | 0.681 | 0.024 | 0.444 |
-| Semantic | 0.045 | 0.649 | 0.067 | 0.333 |
+| Chunk type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|
+| Fixed | 0.087 | 0.681 | 0.024 | 0.333 | 0.027 | 0.067 |
+| Sentence | 0.053 | 0.681 | 0.024 | 0.444 | 0.005 | 0.044 |
+| Semantic | 0.045 | 0.649 | 0.067 | 0.333 | 0.035 | 0.089 |
 
 No chunk type is best on both eval sets. Each chunk type has a different number of relevant chunks. Chunk recall is
 therefore not directly comparable between them.
 
 **Overlap:**
 
-| Overlap | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
-|---|---|---|---|---|
-| 32 | 0.087 | 0.681 | 0.024 | 0.356 |
-| 64 | 0.072 | 0.617 | 0.067 | 0.333 |
-| 128 | 0.057 | 0.657 | 0.004 | 0.333 |
+| Overlap | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|
+| 32 | 0.087 | 0.681 | 0.024 | 0.356 | 0.027 | 0.044 |
+| 64 | 0.072 | 0.617 | 0.067 | 0.333 | 0.029 | 0.089 |
+| 128 | 0.057 | 0.657 | 0.004 | 0.333 | 0.080 | 0.022 |
 
 On RAGAS, chunk recall falls as the overlap grows. Overlap also changes the number of relevant chunks. The cause was
 not measured.
 
 **Index:**
 
-| Index | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
-|---|---|---|---|---|
-| FAISS flat | 0.085 | 0.687 | 0.044 | 0.333 |
-| FAISS HNSW | 0.087 | 0.681 | 0.044 | 0.333 |
-| FAISS IVF (4) | 0.079 | 0.654 | 0.046 | 0.333 |
-| FAISS IVF (8) | 0.083 | 0.668 | 0.067 | 0.333 |
-| FAISS IVF (16) | 0.083 | 0.668 | 0.067 | 0.333 |
-| Qdrant | 0.085 | 0.687 | 0.044 | 0.333 |
+| Index | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|
+| FAISS flat | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
+| FAISS HNSW | 0.087 | 0.681 | 0.044 | 0.333 | 0.027 | 0.067 |
+| FAISS IVF (4) | 0.079 | 0.654 | 0.046 | 0.333 | 0.027 | 0.067 |
+| FAISS IVF (8) | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
+| FAISS IVF (16) | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
+| Qdrant | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
 
 The index changes the scores less than the chunk type does. FAISS flat and Qdrant give the same scores.
 
 **Query type:**
 
-| Query type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
-|---|---|---|---|---|
-| Original | 0.083 | 0.668 | 0.067 | 0.333 |
-| Rewritten | 0.080 | 0.627 | 0.004 | 0.356 |
-| Multi-query | 0.087 | 0.681 | 0.030 | 0.444 |
-| HyDE | 0.080 | 0.666 | 0.029 | 0.267 |
+| Query type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|
+| Original | 0.083 | 0.668 | 0.067 | 0.333 | 0.042 | 0.089 |
+| Rewritten | 0.080 | 0.627 | 0.004 | 0.356 | 0.036 | 0.078 |
+| Multi-query | 0.087 | 0.681 | 0.030 | 0.444 | 0.027 | 0.067 |
+| HyDE | 0.080 | 0.666 | 0.029 | 0.267 | 0.025 | 0.089 |
 
 Multi-query has the highest doc recall on both eval sets. It searches with several phrasings of the question and merges
 the results.
 
 **Reranking:**
 
-| Reranking | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
-|---|---|---|---|---|
-| No | 0.064 | 0.615 | 0.067 | 0.333 |
-| Yes | 0.087 | 0.681 | 0.051 | 0.356 |
+| Reranking | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|
+| No | 0.064 | 0.615 | 0.067 | 0.333 | 0.025 | 0.089 |
+| Yes | 0.087 | 0.681 | 0.051 | 0.356 | 0.027 | 0.089 |
 
 Reranking raises both scores on RAGAS. The reranker reads the question and each chunk together, and moves the best
 matches to the top. On FinanceBench the result is mixed.
@@ -332,10 +382,12 @@ matches to the top. On FinanceBench the result is mixed.
 
 The best setup of each eval set answered its test questions (25% of the set).
 
-| Eval set | I do not know | Correctness | Faithfulness | Relevance |
-|---|---|---|---|---|
-| RAGAS | 58% | 0.392 | 0.404 | 0.396 |
-| FinanceBench | 87% | 0.100 | 0.133 | 0.133 |
+| Eval set | Run | I do not know | Correctness | Faithfulness | Relevance |
+|---|---|---|---|---|---|
+| RAGAS | previous | 58% | 0.392 | 0.404 | 0.396 |
+| RAGAS | current | 38% | 0.540 | 0.569 | 0.573 |
+| FinanceBench | previous | 87% | 0.100 | 0.133 | 0.133 |
+| FinanceBench | current | 87% | 0.133 | 0.133 | 0.133 |
 
 Most answers are "I do not know", and each of these scored 0. The prompt asks for this reply when the context does not
 contain the answer.
@@ -355,10 +407,12 @@ Semantic chunking is the slowest chunker, because it embeds every sentence.
 
 **Answer runs:**
 
-| Eval set | Generation | Judge | Mean latency per question |
-|---|---|---|---|
-| RAGAS | $0.020 | $0.063 | 1.9 s |
-| FinanceBench | $0.032 | $0.104 | 1.3 s |
+| Eval set | Run | Generation | Judge | Mean latency per question |
+|---|---|---|---|---|
+| RAGAS | previous | $0.020 | $0.063 | 1.9 s |
+| RAGAS | current | $0.023 | $0.064 | 2.5 s |
+| FinanceBench | previous | $0.032 | $0.104 | 1.3 s |
+| FinanceBench | current | $0.034 | $0.108 | 1.7 s |
 
 FinanceBench cost more. Its best setup has no reranking, so each answer reads 20 chunks instead of 5.
 

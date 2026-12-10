@@ -77,8 +77,21 @@ TOP_K=20
 # Number of chunks kept after the cross-encoder reranks the TOP_K chunks
 RERANK_TOP_K=5
 
-# Share of a chunk's words that must be in a context passage for the chunk to count as relevant at chunk level
+# Share of the word pairs that must be shared: of a passage's for a chunk or the top chunks to cover it, or of a
+# chunk's own for the chunk to lie in the passage
 CHUNK_CONTEXT_OVERLAP_THRESHOLD=0.5
+# A chunk needs this many word pairs to count as relevant by lying in a passage
+MIN_CHUNK_BIGRAMS=20
+# Words and numbers of a text, keeping the commas and points inside a number
+EVAL_TOKEN_PATTERN=r"\d+(?:[.,]\d+)*|\w+"
+# Words left out before texts are compared
+EVAL_ARTICLES=["a", "an", "the"]
+
+# Setup ranking: resamples of the paired test and of the confidence intervals, their seed and the significance level
+PAIRED_TEST_RESAMPLES=50000
+CONFIDENCE_INTERVAL_RESAMPLES=1000
+BOOTSTRAP_SEED=42
+SIGNIFICANCE_LEVEL=0.05
 
 # Number of best plain setups and of best reranked setups whose retrieved outputs go on to the next layers
 N_RETRIEVAL_EVALUATION=1

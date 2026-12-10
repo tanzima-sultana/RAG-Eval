@@ -63,7 +63,7 @@ def test_chunk_level_scores_a_relevant_chunk_at_rank_two():
     assert chunk_level.first_relevant_rank == 2
     assert chunk_level.mrr == 0.5
     assert chunk_level.precision == 1 / 4
-    assert chunk_level.recall == 1.0
+    assert chunk_level.passage_recall == 1.0
     assert chunk_level.ndcg == 1.0 / math.log2(3)
 
 
@@ -72,7 +72,7 @@ def test_a_chunk_level_miss_scores_zero():
     chunks = [make_chunk("d1_0", "completely different words here")]
     retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
     chunk_level = retrieved_eval.chunk_level
-    assert (chunk_level.hit, chunk_level.mrr, chunk_level.ndcg, chunk_level.recall, chunk_level.first_relevant_rank) == (0, 0.0, 0.0, 0.0, 0)
+    assert (chunk_level.hit, chunk_level.mrr, chunk_level.ndcg, chunk_level.passage_recall, chunk_level.first_relevant_rank) == (0, 0.0, 0.0, 0.0, 0)
 
 
 def test_a_chunk_needs_the_eval_sample_doc_and_a_passage_overlap():
@@ -83,11 +83,53 @@ def test_a_chunk_needs_the_eval_sample_doc_and_a_passage_overlap():
     assert retrieved_eval.chunk_level.precision == 1 / 4
 
 
-def test_chunk_recall_is_the_relevant_chunks_found_over_the_relevant_chunks_of_the_build():
+def test_passage_recall_is_the_passages_covered_over_the_passages():
+    eval_sample = make_eval_sample(["d1"], ["the cat sat", "dog ran far away"])
+    chunks = [make_chunk("d1_0", "the cat sat")]
+    retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
+    assert retrieved_eval.chunk_level.passage_recall == 0.5
+
+
+def test_chunks_cover_a_passage_together():
+    eval_sample = make_eval_sample(["d1"], ["one two three four five six seven"])
+    chunks = [make_chunk("d1_0", "one two three"), make_chunk("d1_1", "five six seven")]
+    retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
+    assert retrieved_eval.chunk_level.passage_recall == 1.0
+    assert retrieved_eval.chunk_level.hit == 0
+
+
+def test_a_chunk_inside_a_long_passage_needs_enough_word_pairs():
+    words = []
+    for number in range(100):
+        words.append(f"word{number}")
+    eval_sample = make_eval_sample(["d1"], [" ".join(words)])
+    chunks = [make_chunk("d1_0", " ".join(words[:10])), make_chunk("d1_1", " ".join(words[:30]))]
+    retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
+    assert retrieved_eval.chunk_level.first_relevant_rank == 2
+
+
+def test_numbers_punctuation_and_articles_do_not_stop_a_match():
+    eval_sample = make_eval_sample(["d1"], ["Revenue was $1,577."])
+    chunks = [make_chunk("d1_0", "the revenue was 1577")]
+    retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
+    assert retrieved_eval.chunk_level.hit == 1
+
+
+def test_a_one_word_passage_is_matched_on_its_word():
+    eval_sample = make_eval_sample(["d1"], ["revenue"])
+    chunks = [make_chunk("d1_0", "total revenue rose")]
+    retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
+    assert retrieved_eval.chunk_level.passage_recall == 1.0
+
+
+def test_ndcg_counts_the_relevant_chunks_that_were_missed():
     eval_sample = make_eval_sample(["d1"], ["the cat sat"])
-    build_chunks = make_build_chunks([make_chunk("d1_0", "the cat sat"), make_chunk("d1_1", "the cat sat"), make_chunk("d1_2", "dog ran far away")])
+    build_chunks = make_build_chunks([make_chunk("d1_0", "the cat sat"), make_chunk("d1_1", "the cat sat")])
     retrieved = make_retrieved([make_chunk("d1_0", "the cat sat")])
-    assert RetrievalEvaluation(4).evaluate(retrieved, eval_sample, build_chunks).chunk_level.recall == 0.5
+    retrieved_eval = RetrievalEvaluation(4).evaluate(retrieved, eval_sample, build_chunks)
+    expected = 1.0 / (1.0 + 1.0 / math.log2(3))
+    assert retrieved_eval.chunk_level.ndcg == expected
+    assert retrieved_eval.doc_level.ndcg == expected
 
 
 def test_a_reranked_result_is_scored_at_rerank_top_k():
@@ -124,5 +166,5 @@ def test_a_question_without_documents_scores_zero_at_both_levels():
     eval_sample = make_eval_sample([], [])
     chunks = [make_chunk("d1_0", "the cat sat")]
     retrieved_eval = RetrievalEvaluation(4).evaluate(make_retrieved(chunks), eval_sample, make_build_chunks(chunks))
-    assert (retrieved_eval.chunk_level.hit, retrieved_eval.chunk_level.recall) == (0, 0.0)
+    assert (retrieved_eval.chunk_level.hit, retrieved_eval.chunk_level.passage_recall) == (0, 0.0)
     assert (retrieved_eval.doc_level.hit, retrieved_eval.doc_level.recall) == (0, 0.0)

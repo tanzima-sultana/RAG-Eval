@@ -28,6 +28,8 @@ class Setup:
 	retrieval_args: RetrievalArgs
 	retrieved_output_path: str
 	retrieved_eval: RetrievedEval
+	# The question the scores are of, used to pair setups question by question
+	question_id: str
 
 
 @dataclasses.dataclass
@@ -37,13 +39,19 @@ class SetupScore:
 	queries_count: int
 	mean_chunk_hit: float
 	mean_chunk_precision: float
-	mean_chunk_recall: float
+	mean_passage_recall: float
 	mean_chunk_mrr: float
 	mean_chunk_ndcg: float
-	mean_chunk_first_relevant_rank: float
+	# Over the questions with a hit only, None if there are none
+	mean_chunk_first_relevant_rank: float | None
 	mean_doc_hit: float
 	mean_doc_precision: float
 	mean_doc_recall: float
 	mean_doc_mrr: float
 	mean_doc_ndcg: float
-	mean_doc_first_relevant_rank: float
+	# Over the questions with a hit only, None if there are none
+	mean_doc_first_relevant_rank: float | None
+	# The Holm corrected p-value against the best setup, None for the best setup
+	p_value: float | None
+	# True if the setup is the best one or is not significantly different from it
+	tied_with_best: bool
