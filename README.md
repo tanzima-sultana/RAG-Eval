@@ -2,23 +2,21 @@
 
 A production-style RAG pipeline built layer by layer, from document ingestion to answer evaluation.
 
-It runs on real-world PDF data and compares 3 chunking strategies, 5 indexes (FAISS flat, IVF and HNSW, BM25 and Qdrant), 3 retrieval types (dense, BM25 and hybrid), 4 query types (original, rewritten, multi-query and HyDE) and cross-encoder reranking. Both the retrieved chunks and the generated answers are scored. All LLM calls go through one LLM layer, where Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
+It runs on real-world finance-10k PDF data and uses hybrid retrieval (dense and BM25). It compares 3 chunking strategies, 5 indexes (FAISS flat, IVF and HNSW, BM25 and Qdrant), 4 query types (original, rewritten, multi-query and HyDE) and cross-encoder reranking. Both the retrieved chunks and the generated answers are scored. All LLM calls go through one LLM layer, where Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
 
 ### Key results
 
-5,000 documents, 200 questions: 150 for validation (tuning) and 50 for test (used once).
+- **RAGAS (synthetic questions generated for this project)**
+  - Best setup: fixed chunks, FAISS HNSW + BM25, multi-query, reranking.
+  - 102 eval questions (76 validation, 26 test) from 10 of the 100 filings.
+  - Doc recall 0.68, answer correctness 0.39.
+  - The right document was retrieved for most validation questions, but 15 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#analysis).
+- **[FinanceBench](https://huggingface.co/datasets/PatronusAI/financebench) (questions from Patronus AI)**
+  - Best setup: semantic chunks, FAISS IVF + BM25, original query, no reranking.
+  - 60 eval questions (45 validation, 15 test): 58 from 26 of the 100 filings, and 2 unanswerable ones added for this project.
+  - Doc recall 0.33, answer correctness 0.10.
+  - Retrieval often picked another filing of the same company, which lowered recall, and 13 of 15 test answers were "I do not know", which lowered correctness.
 
-| Set | Chunk recall | Faithfulness | Correctness | Relevance |
-|---|---|---|---|---|
-| Validation (150) | 0.93 | 0.89 | 0.61 | 0.57 |
-| Test (50) | 0.88 | 0.89 | 0.55 | 0.64 |
-
-- **Best setup:** sentence chunks, hybrid retrieval (FAISS + BM25, fused with RRF), top 20, no reranking.
-- **Prompt tuning** raised correctness from 0.55 to 0.61 and halved "I don't know" answers.
-- **Cost:** The 200-question eval set cost $4.88 to generate. The three tuning runs on the validation set cost $9.16 in total, while the test run cost $0.78. Cached re-runs cost nothing.
-- **LangChain comparison:** The same pipeline was also run with LangChain on this dataset of clean, text-based PDFs.
-  Both scored about the same. Built-in was slightly higher on retrieval quality and answer correctness. With
-  only 5,000 documents, a gap of 2% to 3% is too small to call one system better.
 
 ## Architecture
 
