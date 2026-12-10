@@ -22,7 +22,7 @@ It runs on real-world PDF data and compares 3 chunking strategies, 5 indexes (FA
 
 ## Architecture
 
-<p align="center"><img src="docs/architecture.svg" alt="Architecture: build, question, eval and analysis phases" width="820"></p>
+<p align="center"><img src="docs/architecture.svg" alt="Architecture: build, eval dataset, benchmark and pipeline phases" width="820"></p>
 
 ## Tech stack
 
