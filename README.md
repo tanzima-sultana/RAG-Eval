@@ -26,18 +26,18 @@ It runs on real-world finance-10k PDF data and uses hybrid retrieval (dense and 
 
 | Layer | Tools |
 |---|---|
-| **Core** | Python 3.10, PyYAML config, Pydantic, NumPy, PyTorch, pytest (436 tests) |
-| **Ingestion** | [`doc_ingest`](https://github.com/tanzima-sultana/Document_Ingestion_Engine) (built on LangChain's document parsers, text cleanup, deduplication) |
-| **Chunking** | Fixed, sentence and semantic chunkers implemented, NLTK for sentence splitting |
+| **Core** | Python 3.10, LangChain, YAML config (PyYAML), Pydantic, NumPy, PyTorch, pytest |
+| **Ingestion** | PDF parsing with LangChain's `PyPDFium2Loader` |
+| **Chunking** | Fixed, sentence and semantic chunkers, NLTK for sentence splitting |
 | **Embedding** | sentence-transformers (`all-MiniLM-L6-v2`) |
-| **Indexing** | FAISS (flat, IVF, HNSW), `rank-bm25` for BM25, Qdrant in Docker |
-| **Eval question set** | RAGAS test set generation with Claude Sonnet and Haiku |
-| **Query transformation** | Rewritten, multi-query and HyDE implemented, with Llama 3.1 8B on Ollama (local) |
-| **Retrieval** | Dense, BM25 and hybrid (RRF) retrieval implemented, cross-encoder reranking (`ms-marco-MiniLM-L-6-v2`) |
-| **Generation** | Gemini Flash-Lite through its batch API |
-| **Evaluation** | Retrieval metrics implemented (hit, precision, recall, MRR, nDCG), RAGAS answer scores with GPT-4.1-mini as judge |
-| **LLM layer** | Implemented over the Anthropic, OpenAI and Google SDKs and Ollama, which lets each task use any of the four |
-| **Comparison** | LangChain, as an optional framework for chunking, embedding, indexing and retrieval |
+| **Indexing** | FAISS (flat, IVF, HNSW), BM25 (`rank-bm25`), Qdrant in Docker |
+| **Eval sets** | RAGAS test set generation with Claude Sonnet and Haiku, FinanceBench questions |
+| **Query transformation** | Rewritten, multi-query and HyDE, with Llama 3.1 8B on Ollama (local) |
+| **Retrieval** | Hybrid (dense and BM25, fused with RRF), cross-encoder reranking (`ms-marco-MiniLM-L-6-v2`) |
+| **Context** | LangChain's `LongContextReorder` |
+| **Generation** | Gemini 3.5 Flash-Lite |
+| **Evaluation** | Hit, precision, recall, MRR, nDCG and first relevant rank at chunk and doc level, GPT-4.1-mini as judge for answers |
+| **LLM layer** | LiteLLM through LangChain's `ChatLiteLLM`, for Anthropic, OpenAI, Gemini and Ollama models |
 
 **Abbreviations:**
 NLTK: Natural Language Toolkit ·
@@ -50,8 +50,7 @@ RRF: reciprocal rank fusion ·
 MRR: mean reciprocal rank ·
 nDCG: normalized discounted cumulative gain ·
 RAGAS: Retrieval Augmented Generation Assessment ·
-LLM: large language model ·
-SDK: software development kit
+LLM: large language model
 
 ## Design decisions
 
