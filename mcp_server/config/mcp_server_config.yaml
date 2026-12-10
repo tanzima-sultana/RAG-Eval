@@ -1,0 +1,7 @@
+# The settings of the MCP server. Paths are relative to the repo root
+
+# The best setup file to serve. Everything except the query type is read from it; the query type is always original
+setup_path: outputs/financebench-10k/setup/f9decae1f3fe_ragas_2026-12-10.json
+
+# true loads and saves retrieved results in the setup's retrieved folder, false does neither
+use_cache: false
