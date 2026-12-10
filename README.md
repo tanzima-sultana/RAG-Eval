@@ -460,6 +460,30 @@ back as float64 instead of float32.
 - **Judge:** The scores come from one LLM judge. They were not checked against human ratings.
 - **Code changes:** The caches do not notice a change in the code. The saved files must then be deleted by hand.
 
+## MCP server
+
+The MCP server lets an AI agent search the indexed filings. It has one tool, `retrieve`, which takes a question and
+returns the best matching chunks, each with its source file and page numbers.
+
+**Config** (`mcp_server/config/mcp_server_config.yaml`):
+- `setup_path`: the best setup file from the benchmark. Its chunking, embedding model, index and retrieval settings
+  are used, with the `original` query type.
+- `use_cache`: whether retrieved results are saved and reused. It is off by default.
+- `max_question_length`: questions longer than this are refused (2,000 characters).
+- `tool_description`, `server_instructions` and `question_description`: the texts the agent reads to know what the
+  documents are and how to ask. Rewrite them when `setup_path` points at another dataset.
+
+**Response:** `status`, `question_id`, `question`, `chunks` (rank, chunk id, document id, text, size, type, source
+and pages, counted from 1) and `setup`. A failed call, such as an empty question, has `isError` set and `status`
+`failed`.
+
+**How to run:**
+1. Run the build and the benchmark, so that the setup file exists.
+2. Install the library: `pip install -r mcp_server/requirements.txt`
+3. In the agent's MCP client, set the command to `bash <path to the repo>/mcp_server/scripts/mcp_server.sh`.
+
+The server runs over stdio, so the agent starts it and you don't start it yourself.
+
 ## Future work
 
 **Solutions to try for the known issues:**

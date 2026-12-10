@@ -71,6 +71,7 @@ def make_parsed_args(tmp_path, manifest_path, eval_dataset_metadata_path, query_
         query_llm_ollama_context_length=32768,
         reranking=reranking,
         top_k=3,
+        nprobe=8,
         rerank_top_k=2,
         cross_encoder_model="fake-cross-encoder",
         n_top_setups=n_top_setups,
@@ -190,7 +191,7 @@ def make_eval_samples(count):
     """
     eval_samples = []
     for index in range(count):
-        eval_samples.append(types.SimpleNamespace(id=f"eval_{index}", qus=f"Question {index}?"))
+        eval_samples.append(types.SimpleNamespace(id=f"eval_{index}", qus=f"Question {index}?", ans="a", context=["c"], doc_ids=["d1"]))
     return eval_samples
 
 
@@ -270,7 +271,7 @@ def use_fake_benchmark_steps(monkeypatch, manifests, eval_samples):
                 transformed_query = eval_questions[index]
                 if record.hyde_refused and self.query_args.query_type == constants.HYDE_QUERY:
                     transformed_query = constants.I_DONT_KNOW
-                query = types.SimpleNamespace(original_question=eval_questions[index], transformed_query=transformed_query)
+                query = types.SimpleNamespace(original_question=eval_questions[index], transformed_query=transformed_query, query_type=self.query_args.query_type)
                 query_hash = f"{self.query_args.query_type}_{eval_sample_id}"
                 results[eval_sample_id] = ([query], [query_hash], [f"queries/{query_hash}.json"])
             return results
@@ -310,7 +311,7 @@ def use_fake_benchmark_steps(monkeypatch, manifests, eval_samples):
         """
         return "bm25 index"
 
-    def fake_load_faiss_index_from_path(faiss_type, faiss_index_path, embedding_model):
+    def fake_load_faiss_index_from_path(faiss_type, faiss_index_path, embedding_model, nprobe=None):
         """
         Input: the arguments of load_faiss_index_from_path.
         Output: a placeholder FAISS index.
@@ -348,7 +349,7 @@ def use_fake_benchmark_steps(monkeypatch, manifests, eval_samples):
             What it does: records the query hash, build hash and dense index type.
             """
             record.retrieve_calls.append((query_hash, build_hash, dense_index_type))
-            return "retrieved", f"{build_hash}_{query_hash}", f"retrieved/{build_hash}_{query_hash}.json"
+            return types.SimpleNamespace(chunks=[types.SimpleNamespace(chunk_id="d1_0", chunk_texts="text")]), f"{build_hash}_{query_hash}", f"retrieved/{build_hash}_{query_hash}.json"
 
     class FakeRetrievalEvaluation:
         """
@@ -404,6 +405,7 @@ def prepare_run(tmp_path, monkeypatch, manifests, eval_samples, metadata_dataset
     Output: (record, args), the BenchmarkRecord of the fakes and the parsed args to run with.
     What it does: saves the manifest and eval metadata files, installs the fakes and builds the args.
     """
+    monkeypatch.chdir(tmp_path)
     record = use_fake_benchmark_steps(monkeypatch, manifests, eval_samples)
     manifest_path = save_manifest_file(tmp_path, manifests)
     metadata_path = save_eval_dataset_metadata(tmp_path, metadata_dataset_name)
@@ -638,7 +640,7 @@ def test_run_benchmark_fills_each_setup_from_the_manifest_and_the_paths(tmp_path
     assert setup.chunk_path == "out/chunks/build1"
     assert setup.bm25_index_path == "out/indexes/bm25_build1"
     assert setup.dense_index_type == "FAISS"
-    assert setup.faiss_args == FaissArgs(faiss_type="faiss_flatip", index_path="out/indexes/faiss_build1")
+    assert setup.faiss_args == FaissArgs(faiss_type="faiss_flatip", index_path="out/indexes/faiss_build1", nprobe=8)
     assert setup.vectordb_args is None
     assert setup.query_output_path == os.path.join(str(tmp_path), "queries")
     assert setup.retrieved_output_path == os.path.join(str(tmp_path), "retrieved")
@@ -667,7 +669,7 @@ def test_run_benchmark_skips_a_hyde_query_the_llm_refused_to_write(tmp_path, mon
     """
     Input: query types original and hyde, and a HyDE LLM that answers "I don't know".
     Output: the setups and the retrieve calls.
-    What it does: checks the refused HyDE query is not searched and gets no setup.
+    What it does: checks the refused HyDE query is not searched, and its setup still scores the question.
     """
     manifests = [make_manifest("build1", "dataset", True, False)]
     query_types = [constants.ORIGINAL_QUERY, constants.HYDE_QUERY]
@@ -677,7 +679,7 @@ def test_run_benchmark_skips_a_hyde_query_the_llm_refused_to_write(tmp_path, mon
     run_all_benchmark_steps(args)
 
     assert record.retrieve_calls == [("original_eval_0", "build1", "FAISS")]
-    assert len(record.setups) == 1
+    assert len(record.setups) == 2
     assert record.setups[0].query_args.query_type == constants.ORIGINAL_QUERY
 
 
@@ -738,6 +740,7 @@ def test_parse_benchmark_config_reads_n_top_setups_from_the_setup_block(tmp_path
             "ollama_api_base": "http://ollama-test:11434", "ollama_context_length": 32768,
         },
         "retrieval": {"reranking": [True, False], "top_k": 3, "rerank_top_k": 2, "cross_encoder_model": "fake-cross-encoder"},
+        "faiss_search": {"nprobe": 8},
         "setup": {"n_top_setups": 4},
         "answer_eval_llm": {"model": "ollama_chat/llama3.1:8b", "max_tokens": 100, "timeout_seconds": 30},
         "ollama": {"api_base": "http://ollama-test:11434", "context_length": 32768},

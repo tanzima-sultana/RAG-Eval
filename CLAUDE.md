@@ -127,3 +127,18 @@ src/
                 call_log.py                   
                 feedback.py                    
                 monitoring.py                 
+
+mcp_server/                           # MCP server over the layers, retrieve tool, stdio
+        requirements.txt
+        config/
+                mcp_server_config.yaml    # best setup file path, use_cache
+        scripts/
+                mcp_server.sh             # -> server.py
+        server.py                         # loads the setup and serves the retrieve tool
+        setup_loader.py                   # loads the best setup file and its indexes
+        retrieval_service.py              # builds the original query, retrieves, shapes the response
+        schema.py                         # the response schema
+        tests/
+                conftest.py
+                test_setup_loader.py
+                test_retrieval_service.py

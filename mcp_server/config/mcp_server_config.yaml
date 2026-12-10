@@ -5,3 +5,18 @@ setup_path: outputs/financebench-10k/setup/f9decae1f3fe_ragas_2026-12-10.json
 
 # true loads and saves retrieved results in the setup's retrieved folder, false does neither
 use_cache: false
+
+# Questions longer than this many characters are refused
+max_question_length: 2000
+
+# The texts the agent reads. Rewrite them when setup_path points at another dataset
+tool_description: >-
+  Searches 100 company 10-K filings (annual reports). Use it for questions about these companies' financial
+  statements, business and risks. Name the company and the year in the question. A passage can come from another
+  year's filing of the same company, so check its file name.
+
+server_instructions: >-
+  This server searches 100 company 10-K filings. Use the retrieve tool for questions about these companies, and cite
+  the file and page of the passages you use.
+
+question_description: One question about the documents, naming the company and year.

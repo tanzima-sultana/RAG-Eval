@@ -62,7 +62,7 @@ def make_service(monkeypatch):
         dense_index_type="FAISS",
         dense_index=None,
     )
-    return retrieval_service.RetrievalService(loaded_setup, use_cache=False)
+    return retrieval_service.RetrievalService(loaded_setup, use_cache=False, max_question_length=20)
 
 
 def test_retrieve_searches_the_question_as_written(monkeypatch):
@@ -82,6 +82,13 @@ def test_retrieve_fails_on_an_empty_question(monkeypatch):
     response = make_service(monkeypatch).retrieve("  ")
     assert response.status.state == "failed"
     assert response.chunks == []
+
+
+def test_retrieve_fails_on_a_question_that_is_too_long(monkeypatch):
+    service = make_service(monkeypatch)
+    response = service.retrieve("x" * 21)
+    assert response.status.state == "failed"
+    assert service.retrieval.query is None
 
 
 def test_retrieve_reports_an_error_of_the_retrieval_layer(monkeypatch):
