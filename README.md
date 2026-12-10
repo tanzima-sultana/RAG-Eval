@@ -22,6 +22,68 @@ It runs on real-world finance-10k PDF data and uses hybrid retrieval (dense and 
 
 <p align="center"><img src="docs/architecture.svg" alt="Architecture: build, eval dataset, benchmark and pipeline phases" width="820"></p>
 
+## Setup and how to run
+
+**Prerequisites:** Python 3.10, Docker for the Qdrant server, and Ollama for query transformation. API keys for
+Anthropic, Gemini and OpenAI are needed for runs that call them.
+
+1. **Create a virtual environment** at `~/pyenv`. The scripts activate it from there.
+
+   ```bash
+   python3.10 -m venv ~/pyenv
+   source ~/pyenv/bin/activate
+   ```
+
+2. **Install the requirements** and the NLTK sentence splitter data:
+
+   ```bash
+   pip install -r requirements.txt
+   python -m nltk.downloader punkt_tab
+   ```
+
+3. **Start Qdrant and Ollama:**
+
+   ```bash
+   docker run -d --name qdrant -p 6333:6333 -v "$(pwd)/qdrant:/qdrant/storage" qdrant/qdrant
+   ollama pull llama3.1:8b
+   ```
+
+4. **Add the API keys** to a `.env` file at the repository root. The scripts load it on every run. `HF_TOKEN` is
+   optional.
+
+   ```bash
+   export HF_TOKEN=...
+   export ANTHROPIC_API_KEY=...
+   export GEMINI_API_KEY=...
+   export OPENAI_API_KEY=...
+   ```
+
+5. **Download the data.** Put the 10-K PDFs from
+   [FinanceBench](https://github.com/patronus-ai/financebench/tree/main/pdfs) in `data/financebench-10k/`. Put the
+   [FinanceBench questions](https://huggingface.co/datasets/PatronusAI/financebench) at
+   `data/eval_dataset/financebench_merged.jsonl`.
+
+6. **Run the scripts in this order.** Each script reads its own file in `config/`. A setting can be changed for one run
+   by adding it after the script name.
+
+   | Script | What it runs |
+   |---|---|
+   | `bash scripts/build.sh` | Ingestion, chunking, embedding and indexing |
+   | `bash scripts/eval_dataset.sh` | The RAGAS eval set |
+   | `bash scripts/eval_dataset_converter.sh` | The FinanceBench eval set |
+   | `bash scripts/benchmark.sh` | Retrieval on the validation set, then answers on the test set |
+
+   Before the benchmark, set the build manifest and the eval set metadata paths in `config/benchmark_config.yaml`.
+
+**Paid calls:** The project never calls a paid API by accident. A paid model is called only when the run is started
+with `ALLOW_PAID_API=1`. Generating the RAGAS eval set and the benchmark's answer step use paid models.
+
+```bash
+ALLOW_PAID_API=1 bash scripts/benchmark.sh
+```
+
+**Tests:** `python -m pytest tests`
+
 ## Tech stack
 
 | Layer | Tools |
@@ -290,106 +352,36 @@ FinanceBench cost more. Its best setup has no reranking, so each answer reads 20
 
 ## Problems faced and fixes
 
-**1. Eval questions linked to no document:**
-*Problem:* 11 of the 200 eval questions were linked to no source document.
-*Cause:* RAGAS sometimes joins sections from different parts of a document into one passage. The full passage is
-then not found in the document text.
-*Fix:* Only the first 80 characters of each passage are matched. The saved eval set was repaired without any new API
-call, and all 200 questions are now linked.
-
-**2. A large and slow embedding cache:**
-*Problem:* The first embedding cache was about 5 times larger than the vectors it held and slow to load. Its vectors
-also came back as float64 instead of float32.
+**1. A large and slow embedding cache:**
+*Problem:* The first embedding cache was much larger than the vectors it held and slow to load. Its vectors also came
+back as float64 instead of float32.
 *Cause:* The cache was JSON, which writes every number as text.
-*Fix:* The cache now uses NumPy's binary `.npz` format. It is 5.1 times smaller, loads in about half the time and
-keeps the float32 type.
+*Fix:* The vectors of each document are now saved in NumPy's binary `.npz` format, which keeps the float32 type.
 
-**3. A blocked judge reply stopped the run:**
-*Problem:* The judge's content filter blocked its reply for one answer, which stopped the whole run before the
-analysis.
-*Cause:* The code treated a missing score as an error.
-*Fix:* A score the judge cannot give is now stored as empty, counted as unscored and left out of the average. The
-other scores were already cached, so the rerun sent only that one answer.
-
-**4. Tiny extra chunks:**
+**2. Tiny extra chunks:**
 *Problem:* The chunkers made extra chunks, some only 1 token long.
 *Cause:* The splitter started one more window after the last token, so the last tokens were chunked twice.
-*Fix:* The splitter now stops at the last token. On 5,000 documents, fixed chunks went from 92,366 to 91,670, and the
-smallest fixed chunk went from 1 token to 17.
+*Fix:* The splitter now stops at the last token.
 
-**5. Hybrid retrieval with nothing to fuse:**
-*Problem:* The first test run stopped with an empty result.
-*Cause:* Hybrid retrieval was asked for alone, so the dense and BM25 searches it fuses did not run.
-*Fix:* Hybrid retrieval now runs its own dense and BM25 searches. An empty retrieval also stops the run right after
-retrieval, before any paid call, so the failed try cost nothing.
-
-**6. Thinking tokens missing from the cost:**
-*Problem:* The cost of the stronger Gemini model was too low.
+**3. Thinking tokens missing from the cost:**
+*Problem:* The cost of a Gemini model that thinks before it answers was too low.
 *Cause:* Gemini reports thinking tokens apart from the answer tokens, although it bills them as output.
-*Fix:* The cost now adds thinking tokens to the output tokens.
+*Fix:* Costs are now computed with LiteLLM's price map, from the token counts of each call.
 
-## Setup and how to run
+**4. Recall rewarded irrelevant chunks:**
+*Problem:* Longer and irrelevant chunks raised the recall score.
+*Cause:* Recall counted the passage words found in every retrieved chunk of the right documents.
+*Fix:* It was replaced by chunk recall and document recall.
 
-**Prerequisites:** Python 3.10, Docker for the Qdrant server, and Ollama for query transformation. API keys for
-Claude, Gemini and ChatGPT are needed only for runs that call them.
+**5. One unfinished reply could fail the knowledge graph build:**
+*Problem:* A single LLM reply that did not finish could stop the whole build.
+*Cause:* The build did not save its progress or skip the affected part.
+*Fix:* The build now saves after each step. It drops only the node with the unfinished reply.
 
-1. **Install the document ingestion library**, `doc_ingest`, from its repository:
-
-   ```bash
-   pip install git+https://github.com/tanzima-sultana/Document_Ingestion_Engine.git
-   ```
-
-2. **Install the project's other requirements** and the NLTK sentence splitter data:
-
-   ```bash
-   pip install -r requirements.txt
-   python -m nltk.downloader punkt punkt_tab
-   ```
-
-3. **Start Qdrant and Ollama:**
-
-   ```bash
-   docker run -d --name qdrant -p 6333:6333 -v "$(pwd)/qdrant:/qdrant/storage" qdrant/qdrant
-   ollama pull llama3.1:8b
-   ```
-
-4. **Add the API keys** to a `.env` file at the repository root. The scripts load it on every run. `HF_TOKEN` is
-   optional and only makes Hugging Face downloads faster.
-
-   ```bash
-   export HF_TOKEN=...
-   export CLAUDE_API_KEY=...
-   export GEMINI_API_KEY=...
-   export CHATGPT_API_KEY=...
-   ```
-
-5. **Run a script.** Every setting is in `config.yaml`. Any setting can also be changed for one run by adding it
-   after the script name.
-
-   | Script | What it runs |
-   |---|---|
-   | `bash scripts/pipeline.sh` | The whole pipeline: build, question, evaluation and analysis |
-   | `bash scripts/build.sh` | Ingestion, chunking, embedding and indexing |
-   | `bash scripts/question.sh` | The eval question set and query transformation |
-   | `bash scripts/eval.sh` | Retrieval, generation and scoring |
-   | `bash scripts/analysis.sh` | The report and the comparison with earlier runs |
-
-   The documents come from the `input_path` setting, a local file or folder. The `document_type` setting picks the
-   type of documents to read, e.g. `pdf`. For example, this builds a small test set from the first 20 documents:
-
-   ```bash
-   bash scripts/build.sh --input_path outputs/pdfa-eng-wds/data/raw --dataset_size 20
-   ```
-
-**Paid calls:** The project never calls a paid API by accident. Claude, Gemini and ChatGPT are only called when the
-run is started with `ALLOW_PAID_API=1`. Without it, a run that needs a paid call stops with a message. Cached runs
-make no paid call, so they need neither the switch nor any API key.
-
-```bash
-ALLOW_PAID_API=1 bash scripts/pipeline.sh
-```
-
-**Tests:** `python -m pytest tests`
+**6. An old cached reply could be reused:**
+*Problem:* After a setting changed, an old LLM reply could still be loaded.
+*Cause:* LangChain's cache key leaves out `max_tokens` and the Ollama settings.
+*Fix:* These settings are now added to the cache key.
 
 ## Known issues and limitations
 
