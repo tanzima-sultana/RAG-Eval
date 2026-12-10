@@ -1,8 +1,20 @@
 # RAG-Eval
 
 A production-style RAG pipeline built layer by layer, from document ingestion to answer evaluation.
+It runs on real-world finance 10-K PDF filings.
 
-It runs on real-world finance-10k PDF data and uses hybrid retrieval (dense and BM25). It compares 3 chunking strategies, 5 indexes (FAISS flat, IVF and HNSW, BM25 and Qdrant), 4 query types (original, rewritten, multi-query and HyDE) and cross-encoder reranking. Both the retrieved chunks and the generated answers are scored. All LLM calls go through one LLM layer, where Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
+### Features
+
+- **Chunking:** 3 strategies (fixed, sentence and semantic).
+- **Indexing:** 5 indexes (FAISS flat, IVF and HNSW, BM25 and Qdrant).
+- **Query transformation:** 4 query types (original, rewritten, multi-query and HyDE).
+- **Retrieval:** Hybrid, with dense and BM25 search, and cross-encoder reranking.
+- **Benchmark:** All setup combinations are evaluated and top ones are saved for later service (e.g. FastAPI).
+- **Evaluation:** Retrieved chunks are scored on hit, precision, recall, MRR, nDCG and first relevant rank at chunk and doc level. Generated answers are scored on correctness, faithfulness and relevance.
+- **Eval sets:** Synthetic questions from RAGAS and questions from FinanceBench.
+- **Citations:** Answers cite their sources by file name and page.
+- **Grounded answers:** The model replies "I do not know" when the context has no answer.
+- **LLM layer:** Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
 
 ### Key results
 
@@ -385,26 +397,27 @@ back as float64 instead of float32.
 
 ## Known issues and limitations
 
-- **Synthetic eval set:** The questions and reference answers were written by an LLM, not by real users. They come
-  from only 54 of the 5,000 documents, so retrieval is tested on a small part of the corpus.
-- **One reference answer per question:** Some questions have more than one valid answer, which keeps correctness
-  below 1 even for good answers (see [Worst answers](#worst-answers)).
-- **Small test set:** With 50 test questions, the final numbers are rough, at about ±0.07 on correctness.
-- **Judge noise:** The scores come from one LLM judge. They were not checked against human ratings, and small
-  differences between runs mean nothing.
-- **IVF index:** The IVF index searches only 1 of its 256 clusters, which keeps its recall low. Searching more
-  clusters was not tried.
+- **Filings of the same company:** Retrieval often picks another filing of the same company.
+- **Short source passages:** Some FinanceBench source passages are too short to make any chunk relevant.
+- **Many "I do not know" answers:** Most test answers are "I do not know".
+- **Small corpus:** The index holds 100 filings.
+- **Synthetic questions:** The RAGAS questions were written by an LLM. They come from only 10 of the 100 filings.
+- **Small test sets:** With few test questions, one question can move the final scores noticeably.
+- **Judge:** The scores come from one LLM judge. They were not checked against human ratings.
+- **Code changes:** The caches do not notice a change in the code. The saved files must then be deleted by hand.
 
 ## Future work
 
-**Next steps, by stage:**
-- **Build:** Scale to 50,000 and 100,000 documents, and try other chunking settings.
-- **Question:** Write more than one reference answer for questions that have several valid answers.
+**Solutions to try for the known issues:**
+- **Metadata filtering:** Search only the filings of the company and year named in the question.
+- **Chunk relevance:** Judge relevance in another way, such as by page.
+- **Chunk size:** Try smaller chunks.
+- **Larger corpus and eval sets:** Add more filings and more questions.
+- **Judge check:** Compare the judge scores with human ratings.
 
 **What a production version would add:**
-- **An API:** a FastAPI service that answers questions, with load tests for speed under many users.
-- **An answer cache:** good answers to repeated questions are reused, so they cost nothing the second time.
-- **Access control:** user login, and limits on which documents each user can search.
-- **Monitoring:** logs of live questions, answer times and costs.
-- **Guardrails:** checks on what goes into and comes out of the model.
-- **Red-teaming:** tests that try to make the pipeline leak data or follow injected instructions.
+- **An API:** A FastAPI service that answers questions, with load tests for speed under many users.
+- **Access control:** User login, and limits on which documents each user can search.
+- **Monitoring:** Logs of live questions, answer times and costs.
+- **Guardrails:** Checks on what goes into and comes out of the model.
+- **Red-teaming:** Tests that try to make the pipeline leak data or follow injected instructions.
