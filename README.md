@@ -98,47 +98,66 @@ that they all maintain the same schema.
 
 ## Evaluation methodology
 
-The numbers and models below are the ones used for the results in this README. All of them are settings in
-`config.yaml` and can be changed for each run.
+The numbers and models below are the ones used for the results in this README. They are set in the files in `config/`.
 
-**Eval set:**
-The eval set is generated once by RAGAS and then cached. RAGAS needs documents with more than 500 tokens, so 100
-such documents are picked with a fixed seed. Claude Haiku builds a knowledge graph from them. Claude Sonnet then
-writes 200 questions, each with a reference answer and its source passages. Half the questions are single-hop, while
-the other half are multi-hop and need several passages. RAGAS writes them in the voice of made-up users, so some are
-casual or misspelled like real questions. The 200 questions came from 54 of the 100 documents. The set is split with
-a fixed seed into 150 questions for validation and 50 for test.
+**Eval sets:**
+Two eval sets are used.
+- *RAGAS:* RAGAS samples 10 documents with more than 500 tokens, using a fixed seed. Claude Haiku builds a knowledge
+  graph from them. Claude Sonnet then writes 102 questions, each with a reference answer and its source passages. The
+  questions are single-hop specific, multi-hop abstract and multi-hop specific, 34 of each.
+- *FinanceBench:* 58 questions are about 26 of the project's 100 filings. Two unanswerable questions from other filings
+  are added. Their reference answer is "I don't know".
+
+Each set is split with a fixed seed. 75% is used for validation and 25% for test.
 
 **Retrieval metrics:**
-Each retrieval result is scored on its top 20 chunks, or its top 5 after reranking. The scores are given at two
-levels:
-- *Chunk level:* A chunk is relevant if it comes from a source document and shares at least half its words with a
-  source passage. Recall is the share of source passages found.
-- *Doc level:* A chunk is relevant if it comes from a source document. Recall is the share of source documents found.
+Each retrieval result is scored on its top k=5 chunks, with or without reranking. The scores are given at two levels:
+- *Chunk level:* A chunk is relevant if it comes from a source document and at least half of its words are in a source
+  passage.
+- *Doc level:* A chunk is relevant if it comes from a source document.
 
-Both levels report hit, precision, recall, MRR and nDCG. The chunk level is the main measure, because a chunk from
-the right document can still miss the passage that the answer needs.
+The metrics at each level are:
+- *Hit:* 1 if the top chunks have at least one relevant chunk, otherwise 0.
+  - Chunk level: at least one chunk matches a source passage.
+  - Doc level: at least one chunk is from a source document.
+- *Precision:* the share of the top chunks that are relevant.
+  - Chunk level: chunks that match a source passage.
+  - Doc level: chunks from a source document.
+- *Recall:* the share of what should be found that was found.
+  - Chunk level: all the relevant chunks of the build.
+  - Doc level: all the source documents of the question.
+- *MRR:* 1 divided by the rank of the first relevant chunk. A miss scores 0.
+  - Chunk level: the first chunk that matches a source passage.
+  - Doc level: the first chunk from a source document.
+- *nDCG:* higher when the relevant chunks are near the top.
+  - Chunk level: the chunks that match a source passage.
+  - Doc level: the chunks from a source document.
+- *First relevant rank:* the position of the first relevant chunk. A miss counts as 0.
+  - Chunk level: the first chunk that matches a source passage.
+  - Doc level: the first chunk from a source document.
+
+**Setup ranking:**
+Setups are ranked on the validation set by chunk recall. Ties are broken by doc recall and then chunk MRR.
 
 **Answer metrics:**
-RAGAS scores each answer from 0 to 1 on three measures:
+The judge scores each answer from 0 to 1.
+
+*With a reference answer (benchmark):*
 - *Correctness:* how well the answer matches the reference answer.
 - *Faithfulness:* how much of the answer the context supports.
 - *Relevance:* how well the answer addresses the question.
 
-An "I don't know" answer scores 0 on all three without a judge call. When the judge cannot give a score, for example
-because a content filter blocks its reply, the score is left out of the average and counted as unscored.
+A reply from the judge that cannot be read scores 0.
+
+*Without a reference answer (serving, such as a FastAPI service):*
+- *Faithfulness:* how much of the answer the context supports.
+- *Relevance:* how well the answer addresses the question.
+
+This evaluation is off by default. A score from an unreadable reply is left out.
 
 **Judge:**
-GPT-4.1-mini is the judge. It comes from a different provider than the question writer (Claude) and the answer
-writer (Gemini), so no model grades its own work. The runs showed three limits of the judge:
-- *One reference answer:* Some questions have more than one valid answer, although the reference gives only one. A
-  question about a university schedule, for example, names no year. The answer gave the 2020 dates while the
-  reference gave the 2019 dates, so a faithful answer scored only 0.21.
-- *Partial answers:* An answer that says the context does not cover part of the question gets relevance 0.
-- *Noise:* Small differences between runs, like 0.612 and 0.613, mean nothing.
-
-All runs use the same judge. The report marks any run that was judged by a different model.
-
+GPT-4.1-mini is the judge. It comes from a different provider than the question writer (Claude) and the answer writer
+(Gemini), so no model grades its own work. Every "I do not know" answer in these runs scored 0 on all three measures.
 
 ## Results
 
