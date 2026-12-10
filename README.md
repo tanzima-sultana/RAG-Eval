@@ -22,7 +22,7 @@ It runs on real-world finance 10-K PDF filings.
   - Best setup: fixed chunks, FAISS HNSW + BM25, multi-query, reranking.
   - 102 eval questions (76 validation, 26 test) from 10 of the 100 filings.
   - Doc recall 0.68, answer correctness 0.39.
-  - The right document was retrieved for most validation questions, but 15 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#analysis).
+  - The right document was retrieved for most validation questions, but 15 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
 - **[FinanceBench](https://huggingface.co/datasets/PatronusAI/financebench) (questions from Patronus AI)**
   - Best setup: semantic chunks, FAISS IVF + BM25, original query, no reranking.
   - 60 eval questions (45 validation, 15 test): 58 from 26 of the 100 filings, and 2 unanswerable ones added for this project.
