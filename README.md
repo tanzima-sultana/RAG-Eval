@@ -140,253 +140,153 @@ The metrics at each level are:
 Setups are ranked on the validation set by chunk recall. Ties are broken by doc recall and then chunk MRR.
 
 **Answer metrics:**
-The judge scores each answer from 0 to 1.
+The judge scores each answer from 0 to 1. A reply from the judge that cannot be read scores 0. A score from an unreadable reply is left out.
 
 *With a reference answer (benchmark):*
 - *Correctness:* how well the answer matches the reference answer.
 - *Faithfulness:* how much of the answer the context supports.
 - *Relevance:* how well the answer addresses the question.
 
-A reply from the judge that cannot be read scores 0.
-
 *Without a reference answer (serving, such as a FastAPI service):*
 - *Faithfulness:* how much of the answer the context supports.
 - *Relevance:* how well the answer addresses the question.
 
-This evaluation is off by default. A score from an unreadable reply is left out.
+
 
 **Judge:**
 GPT-4.1-mini is the judge. It comes from a different provider than the question writer (Claude) and the answer writer
 (Gemini), so no model grades its own work. Every "I do not know" answer in these runs scored 0 on all three measures.
 
-## Results
+## Results and analysis
 
 ### Retrieval
 
-The top setups on the 150 validation questions, each scored on its top 20 chunks:
+The benchmark compares 432 setups:
+- 3 chunk types with 3 overlaps give 9 chunk sets.
+- Each chunk set has 6 indexes (FAISS flat, three IVF, HNSW and Qdrant). This gives 54 builds.
+- Each build is searched with 4 query types, with and without reranking. This gives 432 setups.
 
-| Chunk | Retrieval | Index | Query | Chunk hit | Chunk recall | Chunk MRR | Doc hit |
-|---|---|---|---|---|---|---|---|
-| sentence | hybrid | FAISS flat + BM25 | original | 0.940 | 0.927 | 0.718 | 0.987 |
-| sentence | hybrid | Qdrant + BM25 | original | 0.940 | 0.927 | 0.716 | 0.987 |
-| sentence | hybrid | FAISS HNSW + BM25 | original | 0.940 | 0.923 | 0.705 | 0.980 |
-| fixed | hybrid | FAISS flat + BM25 | original | 0.913 | 0.900 | 0.729 | 0.967 |
-| semantic | hybrid | FAISS flat + BM25 | original | 0.913 | 0.903 | 0.723 | 0.973 |
+Each setup was scored on its top 5 chunks, using the validation questions (75% of each eval set). The top setups are
+below.
 
-Hybrid retrieval with the original question takes all five top places. The best setup finds a source passage for
-94% of the questions and a source document for almost 99%. FAISS flat and Qdrant give almost the same results,
-since both do exact search over the same vectors. The best setup was chosen for the answer runs.
+**RAGAS:**
 
-Each table below changes one thing. Everything else stays at the best setup: sentence chunks, hybrid retrieval,
-the original question and the top 20 chunks.
+| Chunk (overlap) | Index | Query | Reranking | Chunk hit | Chunk recall | Chunk MRR | Doc hit | Doc recall |
+|---|---|---|---|---|---|---|---|---|
+| fixed (32) | FAISS HNSW | multi | yes | 0.711 | 0.087 | 0.474 | 0.776 | 0.681 |
+| fixed (32) | FAISS flat | multi | yes | 0.697 | 0.085 | 0.458 | 0.776 | 0.687 |
+| fixed (32) | Qdrant | multi | yes | 0.697 | 0.085 | 0.458 | 0.776 | 0.687 |
+| fixed (32) | FAISS IVF (8) | rewritten | yes | 0.671 | 0.084 | 0.471 | 0.737 | 0.620 |
+| fixed (32) | FAISS IVF (16) | rewritten | yes | 0.671 | 0.084 | 0.471 | 0.737 | 0.620 |
+
+All five use fixed chunks and reranking. The scores of the five are close.
+
+**FinanceBench:**
+
+| Chunk (overlap) | Index | Query | Reranking | Chunk hit | Chunk recall | Chunk MRR | Doc hit | Doc recall |
+|---|---|---|---|---|---|---|---|---|
+| semantic (64) | FAISS IVF (8) | original | no | 0.067 | 0.067 | 0.031 | 0.333 | 0.333 |
+| semantic (64) | FAISS IVF (16) | original | no | 0.067 | 0.067 | 0.031 | 0.333 | 0.333 |
+| fixed (64) | FAISS IVF (8) | HyDE | yes | 0.133 | 0.059 | 0.087 | 0.311 | 0.311 |
+| fixed (64) | FAISS IVF (16) | HyDE | yes | 0.133 | 0.059 | 0.087 | 0.311 | 0.311 |
+| fixed (64) | FAISS IVF (4) | HyDE | yes | 0.133 | 0.058 | 0.084 | 0.289 | 0.289 |
+
+The scores are low for two reasons. Retrieval often picks another filing of the same company. Some source passages are
+also too short to make any chunk relevant.
+
+Each table below changes one setting. The other settings stay at the best setup of that eval set. All searches are
+hybrid, with BM25 added to the index.
 
 **Chunk type:**
 
-| Chunk type | Chunk hit | Chunk recall | Chunk MRR | Doc hit |
+| Chunk type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
 |---|---|---|---|---|
-| Sentence | 0.940 | 0.927 | 0.718 | 0.987 |
-| Fixed | 0.913 | 0.900 | 0.729 | 0.967 |
-| Semantic | 0.913 | 0.903 | 0.723 | 0.973 |
+| Fixed | 0.087 | 0.681 | 0.024 | 0.333 |
+| Sentence | 0.053 | 0.681 | 0.024 | 0.444 |
+| Semantic | 0.045 | 0.649 | 0.067 | 0.333 |
 
-The three chunk types are close. Sentence chunks lead by about 4 of the 150 questions.
+No chunk type is best on both eval sets. Each chunk type has a different number of relevant chunks. Chunk recall is
+therefore not directly comparable between them.
 
-**Retrieval type:**
+**Overlap:**
 
-| Retrieval type | Chunk hit | Chunk recall | Chunk MRR | Doc hit |
+| Overlap | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
 |---|---|---|---|---|
-| Hybrid | 0.940 | 0.927 | 0.718 | 0.987 |
-| Dense | 0.853 | 0.837 | 0.630 | 0.900 |
-| BM25 | 0.853 | 0.820 | 0.702 | 0.907 |
+| 32 | 0.087 | 0.681 | 0.024 | 0.356 |
+| 64 | 0.072 | 0.617 | 0.067 | 0.333 |
+| 128 | 0.057 | 0.657 | 0.004 | 0.333 |
 
-Hybrid finds about 9 points more than either retriever alone, because dense and BM25 find different passages.
+On RAGAS, chunk recall falls as the overlap grows. Overlap also changes the number of relevant chunks. The cause was
+not measured.
+
+**Index:**
+
+| Index | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
+|---|---|---|---|---|
+| FAISS flat | 0.085 | 0.687 | 0.044 | 0.333 |
+| FAISS HNSW | 0.087 | 0.681 | 0.044 | 0.333 |
+| FAISS IVF (4) | 0.079 | 0.654 | 0.046 | 0.333 |
+| FAISS IVF (8) | 0.083 | 0.668 | 0.067 | 0.333 |
+| FAISS IVF (16) | 0.083 | 0.668 | 0.067 | 0.333 |
+| Qdrant | 0.085 | 0.687 | 0.044 | 0.333 |
+
+The index changes the scores less than the chunk type does. FAISS flat and Qdrant give the same scores.
 
 **Query type:**
 
-| Query type | Chunk hit | Chunk recall | Chunk MRR | Doc hit |
+| Query type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
 |---|---|---|---|---|
-| Original | 0.940 | 0.927 | 0.718 | 0.987 |
-| Rewritten | 0.907 | 0.887 | 0.681 | 0.967 |
-| Multi-query | 0.907 | 0.900 | 0.681 | 0.953 |
+| Original | 0.083 | 0.668 | 0.067 | 0.333 |
+| Rewritten | 0.080 | 0.627 | 0.004 | 0.356 |
+| Multi-query | 0.087 | 0.681 | 0.030 | 0.444 |
+| HyDE | 0.080 | 0.666 | 0.029 | 0.267 |
 
-The original question works best for hybrid retrieval. HyDE is not shown, since it can only be searched by dense
-retrieval.
+Multi-query has the highest doc recall on both eval sets. It searches with several phrasings of the question and merges
+the results.
 
 **Reranking:**
 
-| Reranking | Chunks kept | Chunk hit | Chunk recall | Chunk MRR | Doc hit |
-|---|---|---|---|---|---|
-| No | 20 | 0.940 | 0.927 | 0.718 | 0.987 |
-| Yes | 5 | 0.853 | 0.837 | 0.768 | 0.947 |
+| Reranking | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall |
+|---|---|---|---|---|
+| No | 0.064 | 0.615 | 0.067 | 0.333 |
+| Yes | 0.087 | 0.681 | 0.051 | 0.356 |
 
-Reranking puts the right chunk higher. Because it keeps only 5 chunks, it misses more passages.
-
-**From retrieval to generation:**
-Retrieval gave 27,900 results: 186 setups for each of the 150 validation questions. Each result sent on costs LLM
-calls for generation and judging, so only a filtered list goes to the generation stage:
-- Each setup is scored by its average chunk recall, with MRR breaking ties.
-- The best plain setup and the best reranked setup are kept. They are ranked apart, because a plain setup keeps 20
-  chunks and a reranked one only 5.
-- The 150 results of each kept setup go on, which are 300 results instead of 27,900.
+Reranking raises both scores on RAGAS. The reranker reads the question and each chunk together, and moves the best
+matches to the top. On FinanceBench the result is mixed.
 
 ### Generated answers
 
-| Run | Questions | What changed | I don't know | Correctness | Faithfulness | Relevance | Cost |
-|---|---|---|---|---|---|---|---|
-| Baseline | 150 validation | First prompt, Gemini Flash-Lite | 0.127 | 0.546 | 0.853 | 0.561 | $3.61 |
-| Experiment 1 | 150 validation | New prompt, no reranking | 0.067 | 0.612 | 0.894 | 0.573 | $2.56 |
-| Experiment 2 | 150 validation | Stricter prompt, Gemini Flash | 0.073 | 0.613 | 0.889 | 0.532 | $2.99 |
-| **Test** | **50 test** | **Experiment 1 setup** | **0.080** | **0.550** | **0.891** | **0.637** | **$0.78** |
+The best setup of each eval set answered its test questions (25% of the set).
 
-- **Baseline:** It answered 300 questions, 150 for each of the two setups. The table shows the plain setup. The
-  reranked setup with the top 5 chunks scored lower on every measure, for example 0.463 correctness against 0.546.
-- **Experiment 1:** Reranking was dropped, so only the plain setup's 150 questions were answered. The new prompt asks
-  for complete answers that cover each part of the question. It also asks for a partial answer instead of "I don't
-  know" when the context holds part of the answer. Correctness rose from 0.546 to 0.612, while "I don't know" answers
-  fell by half.
-- **Experiment 2:** A stronger model that thinks before it answers kept the same scores, although generation cost
-  about 6 times as much. So experiment 1 was kept as the final setup.
-- **Test:** The 50 test questions were run once with the experiment 1 setup. Correctness is lower than on validation,
-  while faithfulness is the same and relevance is higher. With only 50 questions, these differences are within noise.
+| Eval set | I do not know | Correctness | Faithfulness | Relevance |
+|---|---|---|---|---|
+| RAGAS | 58% | 0.392 | 0.404 | 0.396 |
+| FinanceBench | 87% | 0.100 | 0.133 | 0.133 |
+
+Most answers are "I do not know", and each of these scored 0. The prompt asks for this reply when the context does not
+contain the answer.
 
 ### Cost and time
 
-**Build:** The build runs once on 5,000 documents. It runs locally, so it costs nothing.
+**Build:** The build of 100 filings runs locally. It took about 30 minutes.
 
 | Stage | Time | Disk |
 |---|---|---|
-| Ingestion | about 4 min | 2.3 GB of PDFs, 99 MB of parsed text |
-| Chunking | 42 s (fixed), 46 s (sentence), 5.4 min (semantic) | 317 MB |
-| Embedding | about 2.2 to 2.5 min per chunk type | 486 MB |
-| Indexing | under 1 min per chunk type, for all five indexes | 1.4 GB for FAISS, 316 MB for BM25 |
+| Ingestion | 38 s | 170 MB of PDFs, 121 MB of parsed text |
+| Chunking, per chunk set | 23 s (fixed), 27 s (sentence), 2.2 min (semantic) | 808 MB |
+| Embedding, per chunk set | 1.2 to 2.2 min | 885 MB |
+| Indexing, per chunk set | under 65 s | 9.1 GB |
 
-**Paid runs:**
+Semantic chunking is the slowest chunker, because it embeds every sentence.
 
-| Run | Cost | Time |
-|---|---|---|
-| Eval set (200 questions) | $4.88 | about 55 min |
-| Baseline (300 answers) | $3.61 | 33 min |
-| Experiment 1 (150 answers) | $2.56 | not recorded |
-| Experiment 2 (150 answers) | $2.99 | 23 min |
-| Test (50 answers) | $0.78 | 10 min |
+**Answer runs:**
 
-- Most of the cost of each answer run is the judge. In experiment 1, judging cost $2.44 while generation cost only
-  $0.11.
-- Semantic chunking is the slowest build step, because it embeds every sentence to find where topics change.
-- Every stage is cached, so a rerun with the same settings makes no LLM call and costs nothing.
+| Eval set | Generation | Judge | Mean latency per question |
+|---|---|---|---|
+| RAGAS | $0.020 | $0.063 | 1.9 s |
+| FinanceBench | $0.032 | $0.104 | 1.3 s |
 
-### Built-in vs LangChain
-
-Both paths were run end to end on the same 5,000 documents with the same settings. LangChain reads the raw PDFs with
-its own loader, so each path has its own documents, eval questions and queries. Each path is scored on its own 150
-validation questions.
-
-**Retrieval**
-
-The table shows the setups that are in the top 5 of both paths. All use sentence chunks, hybrid search, the original
-question and the top 20 chunks, without reranking.
-
-| Setup | Chunk hit (B / L) | Chunk recall (B / L) | Chunk MRR (B / L) | Doc hit (B / L) |
-|---|---|---|---|---|
-| FAISS flat + BM25 | 0.940 / 0.927 | 0.927 / 0.903 | 0.718 / 0.706 | 0.987 / 0.960 |
-| Qdrant + BM25 | 0.940 / 0.927 | 0.927 / 0.903 | 0.716 / 0.706 | 0.987 / 0.960 |
-| FAISS HNSW + BM25 | 0.940 / 0.920 | 0.923 / 0.897 | 0.705 / 0.672 | 0.980 / 0.960 |
-
-B is built-in and L is LangChain.
-
-- **The same kind of setup wins on both paths.** Hybrid search with the original question and the top 20 chunks
-  scores best, and reranking lowers the scores on both.
-- **The best chunking differs.** Built-in scores best with sentence chunks. LangChain scores best with fixed chunks,
-  with a chunk recall of 0.913 against built-in's 0.927.
-- **Built-in is 1.4% to 2.9% higher on every measure** on these shared setups. Chunk hit is 1.4% to 2.2% higher, and
-  chunk recall is 2.7% to 2.9% higher. Doc hit is 2.1% to 2.8% higher. MRR is up to 4.9% higher with HNSW.
-
-**Generated answers**
-
-Each path answered its own 150 validation questions with its best setup. Both used Gemini Flash-Lite, the same prompt
-and the same judge.
-
-| | Built-in | LangChain |
-|---|---|---|
-| Setup | sentence, FAISS flat + BM25 | fixed, Qdrant + BM25 |
-| I don't know | 0.067 | 0.053 |
-| Correctness | 0.612 | 0.600 |
-| Faithfulness | 0.894 | 0.898 |
-| Relevance | 0.573 | 0.567 |
-| Cost | $2.56 | $2.45 |
-
-- **The answer scores are close.** Built-in is 2.0% higher on correctness and 1.1% higher on relevance. LangChain is
-  0.4% higher on faithfulness.
-- **LangChain says "I don't know" less often.** It gave 8 such answers against built-in's 10.
-- **The small gap follows retrieval.** Built-in retrieval is 1.4% to 2.9% higher, and its answers are 1% to 2% higher.
-- **One LangChain answer has no score.** The judge's reply ran over its output limit.
-
-## Analysis
-
-### Hit vs miss
-
-A hit means that a source passage was among the retrieved chunks. A miss means that none was.
-
-| Set | Source found | Questions | I don't know | Correctness | Faithfulness | Relevance |
-|---|---|---|---|---|---|---|
-| Validation | Yes | 141 | 0.043 | 0.626 | 0.916 | 0.582 |
-| Validation | No | 9 | 0.444 | 0.391 | 0.556 | 0.429 |
-| Test | Yes | 45 | 0.044 | 0.597 | 0.926 | 0.661 |
-| Test | No | 5 | 0.400 | 0.122 | 0.570 | 0.419 |
-
-- **Most lost points come after retrieval.** The source was found for 141 of 150 validation questions and 45 of 50
-  test questions. Even with the source in the context, correctness is only about 0.6.
-- **On a miss, "I don't know" is the right answer.** The model gives it for almost half of the misses.
-- **The model was too cautious before the new prompt.** With the first prompt, 10.6% of the hits got "I don't know",
-  although the source was in the context. The new prompt cut this to 4.3%.
-- **So tuning focused on generation, not on the build.** Retrieval already finds the source for 94% of the
-  questions. Even perfect retrieval would lift correctness only on the 9 misses, which is at most about 0.04 on the
-  average. The prompt and the generation model were therefore the settings worth changing.
-
-### Single-hop vs multi-hop
-
-| Set | Question type | Questions | I don't know | Correctness | Faithfulness | Relevance |
-|---|---|---|---|---|---|---|
-| Validation | Single-hop | 73 | 0.068 | 0.643 | 0.892 | 0.606 |
-| Validation | Multi-hop | 77 | 0.065 | 0.583 | 0.896 | 0.541 |
-| Test | Single-hop | 27 | 0.148 | 0.467 | 0.809 | 0.626 |
-| Test | Multi-hop | 23 | 0.000 | 0.647 | 0.986 | 0.650 |
-
-- **On validation, multi-hop questions score lower**, because they need passages from several places.
-- **The new prompt helped multi-hop questions the most.** It asks the model to answer each part of the question.
-  Multi-hop correctness rose from 0.506 to 0.583, while single-hop correctness rose from 0.588 to 0.643.
-- **On test, the order flips.** With only 23 and 27 questions per type, this is within the noise of a small set.
-
-### Worst answers
-
-Each run's report lists the 10 answers with the lowest correctness, next to their reference answers.
-
-- **Many of the worst answers are not wrong.** In the baseline, 9 of the 10 worst answers had faithfulness 1.000, so
-  everything they said was backed by the context. Their correctness was still only 0.21 to 0.27. The reason is that
-  some questions have more than one valid answer in the documents, while the reference answer comes from a single
-  passage. For example, one question asks which bills a child care center sponsored. The reference answer named
-  AB 92. The model found a different passage and named AB 393 and SB 246. The documents support both answers, but the
-  judge compares only with the reference, so it marked the model's answer wrong.
-- **Correctness therefore has a ceiling below 1** on this eval set, even for perfect answers.
-- **Some low scores come from partial answers.** In experiment 1, 4 of the 10 worst answers said that the context did
-  not cover all or part of the question. All four got relevance 0, as the judge treats them as non-answers.
-
-### Why the stronger model gave no gain
-
-Experiment 2 replaced Gemini Flash-Lite with Gemini Flash, a stronger model that thinks before it answers.
-
-| Generator | Correctness | Correctness on hits | Faithfulness | Relevance | Generation cost |
-|---|---|---|---|---|---|
-| Gemini Flash-Lite (experiment 1) | 0.612 | 0.626 | 0.894 | 0.573 | $0.11 |
-| Gemini Flash (experiment 2) | 0.613 | 0.629 | 0.889 | 0.532 | $0.64 |
-
-- **The scores stayed the same.** The small differences are within the noise between runs.
-- **The cost rose about 6 times**, mostly for thinking tokens. The stronger model wrote 184,531 output tokens for the
-  150 prompts, while Flash-Lite wrote only 19,305.
-- **The limit is in the eval set and the judge, not in the generator.** The answers were already faithful to their
-  context. The points they lose come from the single reference answer and from partial answers, which a better
-  model cannot fix.
-- **The stricter prompt was tested in the same run.** So the effects of the new prompt and the new model cannot be
-  told apart.
+FinanceBench cost more. Its best setup has no reranking, so each answer reads 20 chunks instead of 5.
 
 ## Problems faced and fixes
 
