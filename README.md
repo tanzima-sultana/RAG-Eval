@@ -462,8 +462,11 @@ back as float64 instead of float32.
 
 ## MCP server
 
-The MCP server lets an AI agent search the indexed filings. It has one tool, `retrieve`, which takes a question and
-returns the best matching chunks, each with its source file and page numbers.
+The MCP server, named `rag-retrieval`, lets an AI agent search the indexed filings. It has one tool, `retrieve`,
+which takes a question and returns the best matching chunks, each with its source file and page numbers. The tool is
+marked read-only, idempotent and not open-world. The query type is always `original`, so no LLM or API key is needed.
+
+**Tool input:** one field, `question` (string). Questions longer than `max_question_length` are refused.
 
 **Config** (`mcp_server/config/mcp_server_config.yaml`):
 - `setup_path`: the best setup file from the benchmark. Its chunking, embedding model, index and retrieval settings
@@ -473,14 +476,71 @@ returns the best matching chunks, each with its source file and page numbers.
 - `tool_description`, `server_instructions` and `question_description`: the texts the agent reads to know what the
   documents are and how to ask. Rewrite them when `setup_path` points at another dataset.
 
-**Response:** `status`, `question_id`, `question`, `chunks` (rank, chunk id, document id, text, size, type, source
-and pages, counted from 1) and `setup`. A failed call, such as an empty question, has `isError` set and `status`
-`failed`.
+The config and the setup are read once at startup, so restart the server after a change.
+
+**Response:** the response is sent both as JSON text content and as structured content. Its fields:
+- `status`: `state` (`successful` or `failed`), `message` (the text for the agent, empty when successful) and
+  `dev_msg` (the detail for the developer).
+- `question_id`: `mcp_` followed by a hash of the question, so the same question always gets the same id. It is
+  empty when the question is refused.
+- `question`: the question as sent.
+- `chunks`: best first. The number of chunks is the setup's `rerank_top_k` with reranking, otherwise its `top_k`.
+  Each chunk has:
+  - `rank`: the position in the result, counted from 1.
+  - `chunk_id`.
+  - `document_id`: the part of `chunk_id` before the first `_`.
+  - `text`.
+  - `chunk_size`: the size in tokens of the embedding model.
+  - `chunk_type`: `fixed`, `sentence` or `semantic`.
+  - `source`: the original file path.
+  - `page_numbers`: the pages the chunk covers, counted from 1.
+- `setup`: `dataset_name`, `embedding_model`, `dense_index_type` (`FAISS` or `VECTORDB`), `faiss_type` and `nprobe`
+  (set for FAISS, otherwise null), `collection_name` (set for VECTORDB, otherwise null), `reranking`, `top_k`,
+  `rerank_top_k` and `cross_encoder_model`.
+
+**Errors:** these calls have `isError` set and `status.state` `failed`, with no chunks:
+- An empty question: the message is "The question is empty."
+- A question longer than `max_question_length`: the message is "The question is longer than 2000 characters."
+- A retrieval error: the message is "Retrieval failed.", and `dev_msg` holds the error.
+
+If the config or the setup cannot be loaded at startup, the server exits with code 1. All logs go to stderr, because
+stdout carries the protocol.
+
+**Behaviour:** only one retrieval runs at a time, so calls made at the same time wait their turn.
 
 **How to run:**
-1. Run the build and the benchmark, so that the setup file exists.
-2. Install the library: `pip install -r mcp_server/requirements.txt`
-3. In the agent's MCP client, set the command to `bash <path to the repo>/mcp_server/scripts/mcp_server.sh`.
+1. Run the build and the benchmark. The benchmark saves the best setups to
+   `outputs/<dataset>/setup/<setup hash>.json` and prints each as `Best setup : <path>`. Set `setup_path` to one of
+   them.
+2. If the setup's `dense_index_type` is `VECTORDB`, start Qdrant at the setup's `qdrant_url` (see
+   [Setup and how to run](#setup-and-how-to-run)).
+3. Install the library into `~/pyenv`, which already has the project's requirements:
+
+   ```bash
+   source ~/pyenv/bin/activate
+   pip install -r mcp_server/requirements.txt
+   ```
+
+4. Add the server to the agent's MCP client. The command is `bash` and the argument is the script's path.
+
+   For Claude Code:
+
+   ```bash
+   claude mcp add rag-retrieval -- bash <path to the repo>/mcp_server/scripts/mcp_server.sh
+   ```
+
+   For clients configured with an `mcpServers` JSON file, such as Claude Desktop and Cursor:
+
+   ```json
+   {
+     "mcpServers": {
+       "rag-retrieval": {
+         "command": "bash",
+         "args": ["<path to the repo>/mcp_server/scripts/mcp_server.sh"]
+       }
+     }
+   }
+   ```
 
 The server runs over stdio, so the agent starts it and you don't start it yourself.
 
