@@ -34,14 +34,15 @@ def make_server(service: RetrievalService, config: dict) -> MCPServer:
 
 	@server.tool(name="retrieve", description=config["tool_description"], annotations=annotations)
 	def retrieve(
+		question_id: Annotated[str, Field(description=config["question_id_description"])],
 		question: Annotated[str, Field(description=config["question_description"])]
 	) -> Annotated[CallToolResult, RetrieveResponse]:
 		"""
-		Input: question.
+		Input: question_id, the caller's id of the question; question.
 		Output: a CallToolResult holding the RetrieveResponse, with isError set when its status is failed.
 		What it does: retrieves the chunks of the question.
 		"""
-		response = service.retrieve(question)
+		response = service.retrieve(question_id, question)
 		response_dict = dataclasses.asdict(response)
 		return CallToolResult(
 			content=[TextContent(type="text", text=json.dumps(response_dict))],

@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import threading
 import time
@@ -53,10 +52,10 @@ class RetrievalService:
 			cross_encoder_model=loaded_setup.retrieval_args.cross_encoder_model
 		)
 
-	def retrieve(self, question: str) -> RetrieveResponse:
+	def retrieve(self, question_id: str, question: str) -> RetrieveResponse:
 		"""
-		Input: question.
-		Output: a RetrieveResponse, with status failed for a refused question or a retrieval error.
+		Input: question_id, the caller's id of the question; question.
+		Output: a RetrieveResponse holding the given question_id, with status failed for a refused question or a retrieval error.
 		What it does: checks the question, makes its original query, retrieves its chunks and logs the call.
 		"""
 		# 1. Check the question
@@ -64,7 +63,7 @@ class RetrievalService:
 			logger.warning("Refused an empty question")
 			return RetrieveResponse(
 				status=Status(state="failed", message="The question is empty.", dev_msg="The question is empty."),
-				question_id="",
+				question_id=question_id,
 				question=question,
 				chunks=[],
 				setup=self.setup_info
@@ -74,14 +73,13 @@ class RetrievalService:
 			logger.warning("Refused a question of %d characters", len(question))
 			return RetrieveResponse(
 				status=Status(state="failed", message=message, dev_msg=f"{message} It has {len(question)}."),
-				question_id="",
+				question_id=question_id,
 				question=question,
 				chunks=[],
 				setup=self.setup_info
 			)
 
-		# 2. The same question always gets the same id
-		question_id = "mcp_" + hashlib.sha256(question.encode("utf-8")).hexdigest()[:12]
+		# 2. Make the original query and retrieve
 		loaded_setup = self.loaded_setup
 		start_time = time.time()
 		try:

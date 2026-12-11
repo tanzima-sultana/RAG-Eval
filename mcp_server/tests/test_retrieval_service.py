@@ -67,10 +67,12 @@ def make_service(monkeypatch):
 
 def test_retrieve_searches_the_question_as_written(monkeypatch):
     service = make_service(monkeypatch)
-    response = service.retrieve("What is X?")
+    response = service.retrieve("q1", "What is X?")
     assert service.retrieval.query.query_type == "original"
     assert service.retrieval.query.transformed_query == "What is X?"
+    assert service.retrieval.query.question_id == "q1"
     assert response.status.state == "successful"
+    assert response.question_id == "q1"
     assert response.chunks[0].rank == 1
     assert response.chunks[0].document_id == "d1"
     assert response.chunks[0].page_numbers == [1, 2]
@@ -79,21 +81,24 @@ def test_retrieve_searches_the_question_as_written(monkeypatch):
 
 
 def test_retrieve_fails_on_an_empty_question(monkeypatch):
-    response = make_service(monkeypatch).retrieve("  ")
+    response = make_service(monkeypatch).retrieve("q1", "  ")
     assert response.status.state == "failed"
+    assert response.question_id == "q1"
     assert response.chunks == []
 
 
 def test_retrieve_fails_on_a_question_that_is_too_long(monkeypatch):
     service = make_service(monkeypatch)
-    response = service.retrieve("x" * 21)
+    response = service.retrieve("q1", "x" * 21)
     assert response.status.state == "failed"
+    assert response.question_id == "q1"
     assert service.retrieval.query is None
 
 
 def test_retrieve_reports_an_error_of_the_retrieval_layer(monkeypatch):
     service = make_service(monkeypatch)
     service.retrieval.error = RuntimeError("index broke")
-    response = service.retrieve("What is X?")
+    response = service.retrieve("q1", "What is X?")
     assert response.status.state == "failed"
+    assert response.question_id == "q1"
     assert response.status.dev_msg == "RuntimeError: index broke"

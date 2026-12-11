@@ -19,4 +19,6 @@ server_instructions: >-
   This server searches 100 company 10-K filings. Use the retrieve tool for questions about these companies, and cite
   the file and page of the passages you use.
 
+question_id_description: The id of the question, returned as given in the response.
+
 question_description: One question about the documents, naming the company and year.

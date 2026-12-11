@@ -466,23 +466,23 @@ The MCP server, named `rag-retrieval`, lets an AI agent search the indexed filin
 which takes a question and returns the best matching chunks, each with its source file and page numbers. The tool is
 marked read-only, idempotent and not open-world. The query type is always `original`, so no LLM or API key is needed.
 
-**Tool input:** one field, `question` (string). Questions longer than `max_question_length` are refused.
+**Tool input:** two fields, `question_id` (string) and `question` (string). Questions longer than
+`max_question_length` are refused.
 
 **Config** (`mcp_server/config/mcp_server_config.yaml`):
 - `setup_path`: the best setup file from the benchmark. Its chunking, embedding model, index and retrieval settings
   are used, with the `original` query type.
 - `use_cache`: whether retrieved results are saved and reused. It is off by default.
 - `max_question_length`: questions longer than this are refused (2,000 characters).
-- `tool_description`, `server_instructions` and `question_description`: the texts the agent reads to know what the
-  documents are and how to ask. Rewrite them when `setup_path` points at another dataset.
+- `tool_description`, `server_instructions`, `question_id_description` and `question_description`: the texts the
+  agent reads to know what the documents are and how to ask. Rewrite them when `setup_path` points at another dataset.
 
 The config and the setup are read once at startup, so restart the server after a change.
 
 **Response:** the response is sent both as JSON text content and as structured content. Its fields:
 - `status`: `state` (`successful` or `failed`), `message` (the text for the agent, empty when successful) and
   `dev_msg` (the detail for the developer).
-- `question_id`: `mcp_` followed by a hash of the question, so the same question always gets the same id. It is
-  empty when the question is refused.
+- `question_id`: the id as sent.
 - `question`: the question as sent.
 - `chunks`: best first. The number of chunks is the setup's `rerank_top_k` with reranking, otherwise its `top_k`.
   Each chunk has:
