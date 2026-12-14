@@ -1,3 +1,4 @@
+import os
 import time
 
 from common import constants
@@ -25,10 +26,10 @@ from schema.manifest import IngestionEntry
 from schema.manifest import VectorDbEntry
 
 
-def run_build(args) -> None:
+def run_build(args) -> tuple[str, str]:
 	"""
 	Input: args.
-	Output: nothing.
+	Output: (manifest_path, documents_path), the saved build manifest file and the saved document list doc_ids_{ingestion_hash}.json.
 	What it does: builds the chunks, embeddings and indexes and saves their manifests.
 	"""
 	output_path = paths.get_output_path(args.output_path, args.dataset_name)
@@ -187,7 +188,11 @@ def run_build(args) -> None:
 			print("\nIndexing time : ", e4)
 
 	# 5. The build manifests, saved once every setup is built
-	save_build_manifests(manifests, output_path, args.dataset_name, args.dataset_size)
+	manifest_path = save_build_manifests(manifests, output_path, args.dataset_name, args.dataset_size)
+
+	# The document list the ingestion cache saved, named as the cache names it; the eval dataset step reads it
+	document_list_path = os.path.join(documents_path, f"doc_ids_{ingestion_hash}.json")
+	return manifest_path, document_list_path
 
 
 if __name__ == "__main__":

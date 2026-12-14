@@ -480,17 +480,13 @@ def print_test_summary(best_setup_path: str, responses: list[Response], answer_e
 	print(f"  total cost : ${sum(costs):.6f}")
 
 
-if __name__ == "__main__":
-	print("\n ------------- Benchmark -------- \n")
-	start = time.time()
-
+def main_benchmark(args) -> None:
 	"""
-	Input: --config and any override flags from the command line.
+	Input: args, the parsed args of the benchmark config.
 	Output: nothing.
-	What it does: parses the benchmark config, loads the build manifests, the eval samples and the queries, and runs the
-	benchmark.
+	What it does: loads the build manifests, the eval samples and the queries, runs the benchmark on val, then answers
+	and judges the test questions with each best setup.
 	"""
-	args = parse_benchmark_config()
 	build_manifests, dataset_name = load_build_manifest_for_benchmark(args)
 	eval_samples = load_eval_samples_for_benchmark(args, dataset_name)
 	queries_by_eval_sample_id, query_output_path, query_llm_args, query_benchmark_args = load_queries(args, eval_samples)
@@ -556,6 +552,19 @@ if __name__ == "__main__":
 			print(f"Answer eval : {answer_eval.question_id} {answer_eval.scores}")
 
 		print_test_summary(best_setup_path, responses, answer_evals)
+
+
+if __name__ == "__main__":
+	print("\n ------------- Benchmark -------- \n")
+	start = time.time()
+
+	"""
+	Input: --config and any override flags from the command line.
+	Output: nothing.
+	What it does: parses the benchmark config and runs the benchmark.
+	"""
+	args = parse_benchmark_config()
+	main_benchmark(args)
 
 	elapsed_time = time.time() - start
 	print("\n\nElapsed time : ", elapsed_time)

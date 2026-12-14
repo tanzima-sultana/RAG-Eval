@@ -363,9 +363,9 @@ def make_eval_dataset_config_args(parsed_args: argparse.Namespace) -> EvalDatase
 	return eval_dataset_args
 
 
-def parse_eval_dataset_config() -> argparse.Namespace:
+def parse_eval_dataset_config(argument_list: list[str] | None = None) -> argparse.Namespace:
 	"""
-	Input: none. Reads --config and any override flags from the command line.
+	Input: argument_list, --config and any override flags; None reads them from the command line.
 	Output: an argparse.Namespace with one attribute per setting, named {section}_{key}.
 	What it does: reads the eval dataset config file, turns each {section: {key: value}} into the flag
 	--{section}.{key} and parses them. Flags given after --config override the file.
@@ -373,7 +373,7 @@ def parse_eval_dataset_config() -> argparse.Namespace:
 	# 1. Get the config file path. The other command line flags are overrides
 	config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 	config_parser.add_argument("--config", type=str, required=True, help="YAML config file, e.g. config/eval_dataset_config.yaml")
-	config_args, override_arguments = config_parser.parse_known_args()
+	config_args, override_arguments = config_parser.parse_known_args(argument_list)
 
 	with open(config_args.config, encoding="utf-8") as config_file:
 		config = yaml.safe_load(config_file)
@@ -727,9 +727,9 @@ def make_answer_eval_llm_args(parsed_args: argparse.Namespace) -> LLMArgs:
 	return answer_eval_llm_args
 
 
-def parse_benchmark_config() -> argparse.Namespace:
+def parse_benchmark_config(argument_list: list[str] | None = None) -> argparse.Namespace:
 	"""
-	Input: none. Reads --config and any override flags from the command line.
+	Input: argument_list, --config and any override flags; None reads them from the command line.
 	Output: an argparse.Namespace with one attribute per setting.
 	What it does: reads the benchmark config file, turns each {section: {key: value}} into the flag
 	--{section}.{key} and parses them. Flags given after --config override the file.
@@ -737,7 +737,7 @@ def parse_benchmark_config() -> argparse.Namespace:
 	# 1. Get the config file path. The other command line flags are overrides
 	config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 	config_parser.add_argument("--config", type=str, required=True, help="YAML config file, e.g. config/benchmark_config.yaml")
-	config_args, override_arguments = config_parser.parse_known_args()
+	config_args, override_arguments = config_parser.parse_known_args(argument_list)
 
 	with open(config_args.config, encoding="utf-8") as config_file:
 		config = yaml.safe_load(config_file)
@@ -908,9 +908,9 @@ def parse_ingestion_args(parser: argparse.ArgumentParser) -> None:
 		help="Type of documents to keep, e.g. pdf")
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argument_list: list[str] | None = None) -> argparse.Namespace:
 	"""
-	Input: none. Reads --config and any override flags from the command line.
+	Input: argument_list, --config and any override flags; None reads them from the command line.
 	Output: an argparse.Namespace with one attribute per build setting.
 	What it does: reads the build config file, turns each setting into its flag and parses the build sections:
 	ingestion, embedder, chunking, faiss_indexing, bm25_indexing and vectordb_indexing. Flags given after --config override the file.
@@ -918,7 +918,7 @@ def parse_args() -> argparse.Namespace:
 	# 1. Get the config file path. The other command line flags are overrides
 	config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 	config_parser.add_argument("--config", type=str, required=True, help="YAML config file, e.g. config/build_config.yaml")
-	config_args, override_arguments = config_parser.parse_known_args()
+	config_args, override_arguments = config_parser.parse_known_args(argument_list)
 
 	with open(config_args.config, encoding="utf-8") as config_file:
 		config = yaml.safe_load(config_file)
