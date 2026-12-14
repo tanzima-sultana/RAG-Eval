@@ -52,33 +52,42 @@ All commands below assume current working directory is the repo root (`rag-eval/
 config/
         build_config.yaml
         eval_dataset_config.yaml
+        eval_dataset_converter_config.yaml
+        benchmark_config.yaml
+        pipeline_config.yaml
+        ask_config.yaml
 
 scripts/
         build.sh                          # -> run_build.py
         eval_dataset.sh                   # -> run_eval_dataset.py
+        eval_dataset_converter.sh         # -> run_eval_dataset_converter.py
         benchmark.sh                      # -> run_benchmark.py
-        analysis.sh                       # -> run_analysis.py
-        serve.sh                          # -> api/app.py (uvicorn)
-        monitor.sh                        # -> api/monitoring.py
+        tune.sh                           # -> run_tune.py
+        ask.sh                            # -> run_ask.py
 
 src/
         run_build.py                      # builds the indexes: ingestion, chunking, embedding, indexing, vector DB
         run_eval_dataset.py               # loads the saved eval dataset, or generates one (paid, ALLOW_PAID_API=1)
+        run_eval_dataset_converter.py     # converts FinanceBench questions into an eval dataset
         run_benchmark.py                  # retrieval benchmark on val, answer benchmark on test for top n
+        run_tune.py                       # build, eval dataset and benchmark in one process, each step's paths passed to the next
+        run_ask.py                        # one question in, answer with citations out, from a best setup
 
         common/
                 constants.py
                 args.py
                 paths.py
-                timing.py
+                error_messages.py
 
         schema/
-                document.py
+                file.py
                 chunk.py
                 embed.py
                 index.py
                 vectordb.py
+                manifest.py
                 eval_sample.py
+                eval_dataset_metadata.py
                 query.py
                 retrieved.py
                 retrieved_eval.py
@@ -86,8 +95,10 @@ src/
                 prompt.py
                 answer.py
                 answer_eval.py
+                citation.py
+                response.py
                 llm.py
-                setup.py                    
+                setup.py
 
         llm_provider/
                 validate.py
@@ -95,38 +106,83 @@ src/
 
         rag/                              # LangChain RAG
                 build/
-                        ingestion.py
-                        chunking.py
-                        embedding.py
-                        indexing.py
-                        indexing_vectordb.py
+                        ingestion/
+                                ingestion.py
+                                cache.py
+                        chunking/
+                                chunking.py
+                                chunkers.py
+                                cache.py
+                        embedding/
+                                embedding.py
+                                cache.py
+                        indexing/
+                                indexing.py
+                                bm25_indexing.py
+                                faiss_indexing.py
+                                vectordb/
+                                        qdrant.py
+                        manifest.py
 
                 serving/
-						query/
-							query.py
-							single_query.py
-							query_prompts.py
-							cache.py
+                        query/
+                                query.py
+                                single_query.py
+                                query_prompts.py
+                                cache.py
                         retrieval/
-							retrieval.py
-							single_retrieval.py
-							cache.py
+                                retrieval.py
+                                single_retrieval.py
+                                cache.py
                         context.py
                         prompt.py
                         answer.py
-                        pipeline.py               
+                        pipeline.py
 
-        evaluation/                       
-                eval_dataset.py                
-                retrieval_evaluation.py         
-                answer_evaluation.py            
+        evaluation/
+                eval_dataset/
+                        eval_dataset.py
+                        eval_sample.py
+                        knowledge_graph.py
+                        convert.py
+                        cache.py
+                retrieval_evaluation.py
+                answer_evaluation.py
+                setup_ranking.py
 
-        api/                             
-                app.py                       
-                schema.py                      
-                call_log.py                   
-                feedback.py                    
-                monitoring.py                 
+tests/
+        llm_provider/
+                conftest.py
+                test_llm_provider.py
+                test_validate.py
+        rag/
+                conftest.py
+                test_run_benchmark.py
+                test_run_tune.py
+                test_run_ask.py
+                build/
+                        test_ingestion.py
+                        test_chunking.py
+                        test_embedding.py
+                        test_indexing.py
+                        test_bm25_indexing.py
+                        test_faiss_indexing.py
+                        test_indexing_vectordb.py
+                        test_manifest.py
+                        test_build_config.py
+                        test_build_paths.py
+                serving/
+                        test_query_transformation.py
+                        test_retrieval.py
+                        test_context.py
+                        test_prompt.py
+                        test_answer.py
+                        test_pipeline.py
+                evaluation/
+                        test_eval_dataset.py
+                        test_retrieval_evaluation.py
+                        test_answer_evaluation.py
+                        test_setup_ranking.py
 
 mcp_server/                           # MCP server over the layers, retrieve tool, stdio
         requirements.txt
@@ -142,3 +198,4 @@ mcp_server/                           # MCP server over the layers, retrieve too
                 conftest.py
                 test_setup_loader.py
                 test_retrieval_service.py
+                test_server.py
