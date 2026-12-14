@@ -1,7 +1,7 @@
 # RAG-Eval
 
 A production-style RAG pipeline built layer by layer, from document ingestion to answer evaluation.
-It runs on real-world finance 10-K PDF filings.
+It runs on a Jeep Gladiator 2023 owner's manual (one PDF, 418 pages) and on real-world finance 10-K PDF filings.
 
 ### Features
 
@@ -11,13 +11,18 @@ It runs on real-world finance 10-K PDF filings.
 - **Retrieval:** Hybrid, with dense and BM25 search, and cross-encoder reranking.
 - **Benchmark:** All setup combinations are evaluated and ranked, each is tested for a tie with the best (paired bootstrap with Holm correction), and the top ones are saved for later service (e.g. FastAPI).
 - **Evaluation:** Retrieved chunks are scored on hit, precision, MRR, nDCG and first relevant rank at chunk and doc level, plus passage recall and doc recall. Generated answers are scored on correctness, faithfulness and relevance.
-- **Eval sets:** Synthetic questions from RAGAS and questions from FinanceBench.
+- **Eval sets:** Synthetic questions from RAGAS on the Jeep Gladiator manual, synthetic questions from RAGAS on the 10-K filings, and questions from FinanceBench.
 - **Citations:** Answers cite their sources by file name and page.
 - **Grounded answers:** The model replies "I do not know" when the context has no answer.
 - **LLM layer:** Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
 
 ### Key results
 
+- **Jeep Gladiator 2023 manual (synthetic RAGAS questions generated for this project)**
+  - Best setup: fixed chunks, FAISS flat + BM25, HyDE, no reranking.
+  - 100 eval questions (75 validation, 25 test) from 1 manual of 418 pages.
+  - Doc recall 1.00, answer correctness 0.97.
+  - 0 of 25 test answers were "I do not know". See [Analysis](#results-and-analysis).
 - **RAGAS (synthetic questions generated for this project)**
   - Best setup: fixed chunks, FAISS HNSW + BM25, multi-query, reranking.
   - 102 eval questions (76 validation, 26 test) from 10 of the 100 filings.
@@ -197,7 +202,10 @@ that they all maintain the same schema.
 The numbers and models below are the ones used for the results in this README. They are set in the files in `config/`.
 
 **Eval sets:**
-Two eval sets are used.
+Three eval sets are used.
+- *Jeep Gladiator:* RAGAS uses the whole manual as its one sampled document. Claude Haiku builds a knowledge graph from
+  it. Claude Sonnet then writes 100 questions, each with a reference answer and its source passages. RAGAS skipped the
+  multi-hop abstract questions, because no relationships in the graph matched its condition.
 - *RAGAS:* RAGAS samples 10 documents with more than 500 tokens, using a fixed seed. Claude Haiku builds a knowledge
   graph from them. Claude Sonnet then writes 102 questions, each with a reference answer and its source passages. The
   questions are single-hop specific, multi-hop abstract and multi-hop specific, 34 of each.
@@ -269,6 +277,18 @@ below.
 Chunk and doc scores shown with chunk recall are from the previous run, under the earlier relevance rule. Passage recall
 and the tables ranked by it are from the current run.
 
+**Jeep Gladiator, ranked by passage recall:**
+
+| Chunk (overlap) | Index | Query | Reranking | Passage recall | Chunk MRR | Doc hit | Doc recall |
+|---|---|---|---|---|---|---|---|
+| fixed (32) | FAISS flat | HyDE | no | 0.467 | 0.699 | 1.000 | 1.000 |
+| fixed (32) | Qdrant | HyDE | no | 0.467 | 0.699 | 1.000 | 1.000 |
+| fixed (32) | FAISS HNSW | HyDE | no | 0.467 | 0.690 | 1.000 | 1.000 |
+| fixed (32) | FAISS IVF (4) | HyDE | no | 0.460 | 0.688 | 1.000 | 1.000 |
+| fixed (32) | FAISS IVF (8) | HyDE | no | 0.460 | 0.688 | 1.000 | 1.000 |
+
+429 of the other 431 setups are tied with the first one on passage recall.
+
 **RAGAS:**
 
 | Chunk (overlap) | Index | Query | Reranking | Chunk hit | Chunk recall | Chunk MRR | Doc hit | Doc recall |
@@ -323,57 +343,57 @@ hybrid, with BM25 added to the index.
 
 **Chunk type:**
 
-| Chunk type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
-|---|---|---|---|---|---|---|
-| Fixed | 0.087 | 0.681 | 0.024 | 0.333 | 0.027 | 0.067 |
-| Sentence | 0.053 | 0.681 | 0.024 | 0.444 | 0.005 | 0.044 |
-| Semantic | 0.045 | 0.649 | 0.067 | 0.333 | 0.035 | 0.089 |
+| Chunk type | Jeep passage recall | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|---|
+| Fixed | 0.467 | 0.087 | 0.681 | 0.024 | 0.333 | 0.027 | 0.067 |
+| Sentence | 0.387 | 0.053 | 0.681 | 0.024 | 0.444 | 0.005 | 0.044 |
+| Semantic | 0.393 | 0.045 | 0.649 | 0.067 | 0.333 | 0.035 | 0.089 |
 
 No chunk type is best on both eval sets. Each chunk type has a different number of relevant chunks. Chunk recall is
 therefore not directly comparable between them.
 
 **Overlap:**
 
-| Overlap | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
-|---|---|---|---|---|---|---|
-| 32 | 0.087 | 0.681 | 0.024 | 0.356 | 0.027 | 0.044 |
-| 64 | 0.072 | 0.617 | 0.067 | 0.333 | 0.029 | 0.089 |
-| 128 | 0.057 | 0.657 | 0.004 | 0.333 | 0.080 | 0.022 |
+| Overlap | Jeep passage recall | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|---|
+| 32 | 0.467 | 0.087 | 0.681 | 0.024 | 0.356 | 0.027 | 0.044 |
+| 64 | 0.447 | 0.072 | 0.617 | 0.067 | 0.333 | 0.029 | 0.089 |
+| 128 | 0.420 | 0.057 | 0.657 | 0.004 | 0.333 | 0.080 | 0.022 |
 
 On RAGAS, chunk recall falls as the overlap grows. Overlap also changes the number of relevant chunks. The cause was
 not measured.
 
 **Index:**
 
-| Index | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
-|---|---|---|---|---|---|---|
-| FAISS flat | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
-| FAISS HNSW | 0.087 | 0.681 | 0.044 | 0.333 | 0.027 | 0.067 |
-| FAISS IVF (4) | 0.079 | 0.654 | 0.046 | 0.333 | 0.027 | 0.067 |
-| FAISS IVF (8) | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
-| FAISS IVF (16) | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
-| Qdrant | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
+| Index | Jeep passage recall | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|---|
+| FAISS flat | 0.467 | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
+| FAISS HNSW | 0.467 | 0.087 | 0.681 | 0.044 | 0.333 | 0.027 | 0.067 |
+| FAISS IVF (4) | 0.460 | 0.079 | 0.654 | 0.046 | 0.333 | 0.027 | 0.067 |
+| FAISS IVF (8) | 0.460 | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
+| FAISS IVF (16) | 0.460 | 0.083 | 0.668 | 0.067 | 0.333 | 0.027 | 0.089 |
+| Qdrant | 0.467 | 0.085 | 0.687 | 0.044 | 0.333 | 0.023 | 0.067 |
 
 The index changes the scores less than the chunk type does. FAISS flat and Qdrant give the same scores.
 
 **Query type:**
 
-| Query type | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
-|---|---|---|---|---|---|---|
-| Original | 0.083 | 0.668 | 0.067 | 0.333 | 0.042 | 0.089 |
-| Rewritten | 0.080 | 0.627 | 0.004 | 0.356 | 0.036 | 0.078 |
-| Multi-query | 0.087 | 0.681 | 0.030 | 0.444 | 0.027 | 0.067 |
-| HyDE | 0.080 | 0.666 | 0.029 | 0.267 | 0.025 | 0.089 |
+| Query type | Jeep passage recall | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|---|
+| Original | 0.427 | 0.083 | 0.668 | 0.067 | 0.333 | 0.042 | 0.089 |
+| Rewritten | 0.433 | 0.080 | 0.627 | 0.004 | 0.356 | 0.036 | 0.078 |
+| Multi-query | 0.380 | 0.087 | 0.681 | 0.030 | 0.444 | 0.027 | 0.067 |
+| HyDE | 0.467 | 0.080 | 0.666 | 0.029 | 0.267 | 0.025 | 0.089 |
 
 Multi-query has the highest doc recall on both eval sets. It searches with several phrasings of the question and merges
 the results.
 
 **Reranking:**
 
-| Reranking | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
-|---|---|---|---|---|---|---|
-| No | 0.064 | 0.615 | 0.067 | 0.333 | 0.025 | 0.089 |
-| Yes | 0.087 | 0.681 | 0.051 | 0.356 | 0.027 | 0.089 |
+| Reranking | Jeep passage recall | RAGAS chunk recall | RAGAS doc recall | FinanceBench chunk recall | FinanceBench doc recall | RAGAS passage recall | FinanceBench passage recall |
+|---|---|---|---|---|---|---|---|
+| No | 0.467 | 0.064 | 0.615 | 0.067 | 0.333 | 0.025 | 0.089 |
+| Yes | 0.407 | 0.087 | 0.681 | 0.051 | 0.356 | 0.027 | 0.089 |
 
 Reranking raises both scores on RAGAS. The reranker reads the question and each chunk together, and moves the best
 matches to the top. On FinanceBench the result is mixed.
@@ -384,6 +404,7 @@ The best setup of each eval set answered its test questions (25% of the set).
 
 | Eval set | Run | I do not know | Correctness | Faithfulness | Relevance |
 |---|---|---|---|---|---|
+| Jeep Gladiator | current | 0% | 0.973 | 0.980 | 0.980 |
 | RAGAS | previous | 58% | 0.392 | 0.404 | 0.396 |
 | RAGAS | current | 38% | 0.540 | 0.569 | 0.573 |
 | FinanceBench | previous | 87% | 0.100 | 0.133 | 0.133 |
@@ -394,7 +415,16 @@ contain the answer.
 
 ### Cost and time
 
-**Build:** The build of 100 filings runs locally. It took about 30 minutes.
+**Build, Jeep Gladiator:** The build of the manual runs locally. It took about 2.3 minutes.
+
+| Stage | Time | Disk |
+|---|---|---|
+| Ingestion | 0.7 s | 44 MB PDF, 2.2 MB of parsed text |
+| Chunking, per chunk set | 3.9 to 5.1 s (fixed), 4.2 to 4.5 s (sentence), 5.7 to 6.2 s (semantic) | 16 MB |
+| Embedding, per chunk set | 5.2 to 6.5 s | 21 MB |
+| Indexing, per chunk set | under 1.1 s | 197 MB |
+
+**Build, finance 10-K:** The build of 100 filings runs locally. It took about 30 minutes.
 
 | Stage | Time | Disk |
 |---|---|---|
@@ -405,10 +435,14 @@ contain the answer.
 
 Semantic chunking is the slowest chunker, because it embeds every sentence.
 
+**Eval dataset, Jeep Gladiator:** Generating the 100 questions cost $2.22 (Claude Haiku $0.90, Claude Sonnet $1.32) and
+took about 38 minutes.
+
 **Answer runs:**
 
 | Eval set | Run | Generation | Judge | Mean latency per question |
 |---|---|---|---|---|
+| Jeep Gladiator | current | $0.062 | $0.179 | 1.2 s |
 | RAGAS | previous | $0.020 | $0.063 | 1.9 s |
 | RAGAS | current | $0.023 | $0.064 | 2.5 s |
 | FinanceBench | previous | $0.032 | $0.104 | 1.3 s |
