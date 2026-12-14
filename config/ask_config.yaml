@@ -1,0 +1,10 @@
+# The settings of ask: one question answered by one best setup. The question itself is given on the command line
+
+# 1. Which best setup answers, and the pipeline config its Pipeline reads (answer LLM, judge LLM, cache)
+inputs:
+  setup_path: outputs/jeep-gladiator-2023/setup/7e6457d773a0.json   # The best setup file the benchmark saved
+  pipeline_config_path: config/pipeline_config.yaml                 # The pipeline config the Pipeline reads
+
+# 2. The live answer eval
+answer_eval:
+  run_answer_eval: false      # true also judges the answer on faithfulness and relevance, with paid judge calls

@@ -15,6 +15,8 @@ It runs on a Jeep Gladiator 2023 owner's manual (one PDF, 418 pages) and on real
 - **Citations:** Answers cite their sources by file name and page.
 - **Grounded answers:** The model replies "I do not know" when the context has no answer.
 - **LLM layer:** Claude, Gemini, ChatGPT and a local Ollama model each handle a different task.
+- **Tune:** One command runs the build, the eval dataset step and the benchmark, passing each step's paths to the next.
+- **Ask:** One question in, answer with citations out, from a best setup of the benchmark.
 
 ### Key results
 
@@ -89,11 +91,23 @@ Anthropic, Gemini and OpenAI are needed for runs that call them.
    | `bash scripts/eval_dataset.sh` | The RAGAS eval set |
    | `bash scripts/eval_dataset_converter.sh` | The FinanceBench eval set |
    | `bash scripts/benchmark.sh` | Retrieval on the validation set, then answers on the test set |
+   | `bash scripts/tune.sh` | The build, the RAGAS eval set and the benchmark in one run, with the paths passed between steps |
 
    Before the benchmark, set the build manifest and the eval set metadata paths in `config/benchmark_config.yaml`.
+   `tune.sh` does this itself.
+
+7. **Ask a question.** Set `setup_path` in `config/ask_config.yaml` to a best setup file from the benchmark, then:
+
+   ```bash
+   ALLOW_PAID_API=1 bash scripts/ask.sh --question "How do I check the engine oil level?"
+   ```
+
+   With `run_answer_eval: true` (or `--answer_eval.run_answer_eval true`), the answer is also judged on faithfulness
+   and relevance, with paid judge calls. Each question gets its own log, `log/ask_log_<YYYY-MM-DD_HHMMSS>.txt`.
 
 **Paid calls:** The project never calls a paid API by accident. A paid model is called only when the run is started
-with `ALLOW_PAID_API=1`. Generating the RAGAS eval set and the benchmark's answer step use paid models.
+with `ALLOW_PAID_API=1`. Generating the RAGAS eval set and the benchmark's answer step use paid models, so tune's eval
+dataset and answer steps do too. Ask's answer step is paid.
 
 ```bash
 ALLOW_PAID_API=1 bash scripts/benchmark.sh
@@ -577,6 +591,43 @@ stdout carries the protocol.
    ```
 
 The server runs over stdio, so the agent starts it and you don't start it yourself.
+
+## Tune
+
+`bash scripts/tune.sh` runs the build, the eval dataset step and the benchmark in one process, with the configs in
+`config/` as they are. Each step's paths are passed to the next as overrides: the build's document list to the eval
+dataset step, and the build manifest and the eval dataset metadata to the benchmark. So the configs need no hand
+edits between steps. An error in a step stops the run. The log is `log/tune_log_<YYYY-MM-DD_HHMMSS>.txt`. What each
+step does is described in the sections above.
+
+## Ask
+
+`bash scripts/ask.sh --question "..."` answers one question with the best setup named in `config/ask_config.yaml`.
+
+**Config** (`config/ask_config.yaml`):
+- `setup_path`: the best setup file from the benchmark.
+- `pipeline_config_path`: the pipeline config, which sets the answer and judge LLMs and the cache.
+- `run_answer_eval`: `true` also judges the answer on faithfulness and relevance, with paid judge calls.
+
+Each question gets a random UUID4 id. The output has one labelled line per field: setup, question id, question,
+answer, each citation, status, latency, the query, answer and judge models, the judge scores and latency, and the
+cost. The retrieved chunk texts are left out. The output is also saved to `log/ask_log_<YYYY-MM-DD_HHMMSS>.txt`.
+
+**Example** (Jeep Gladiator manual):
+
+```
+Answer : To check the engine oil level:
+
+* Check the oil level at regular intervals, such as at every fuel stop [21].
+* The best time to check is about five minutes after a fully warmed up engine is shut off [21].
+* Ensure the vehicle is on level ground to improve the accuracy of the reading [21].
+* Check the engine oil level under the hood [1][9][16] using the engine oil dipstick [20], ensuring the oil level is maintained within the crosshatch markings on the dipstick [8].
+Citation : [1] P139576_23_JT_OM_EN_USC_DIGITAL.pdf, pages [126], chunk 735af47981a9a63e_322
+Citation : [9] P139576_23_JT_OM_EN_USC_DIGITAL.pdf, pages [126], chunk 735af47981a9a63e_323
+Citation : [16] P139576_23_JT_OM_EN_USC_DIGITAL.pdf, pages [142], chunk 735af47981a9a63e_366
+Citation : [20] P139576_23_JT_OM_EN_USC_DIGITAL.pdf, pages [341, 342, 343], chunk 735af47981a9a63e_849
+Citation : [8] P139576_23_JT_OM_EN_USC_DIGITAL.pdf, pages [343], chunk 735af47981a9a63e_850
+```
 
 ## Future work
 

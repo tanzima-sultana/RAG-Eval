@@ -964,3 +964,43 @@ def parse_args(argument_list: list[str] | None = None) -> argparse.Namespace:
 
 	parsed_args = parser.parse_args(config_arguments + override_arguments)
 	return parsed_args
+
+
+def parse_ask_config(argument_list: list[str] | None = None) -> argparse.Namespace:
+	"""
+	Input: argument_list, --config, --question and any override flags; None reads them from the command line.
+	Output: an argparse.Namespace with setup_path, pipeline_config_path, run_answer_eval (a bool) and question.
+	What it does: reads the ask config file, turns each {section: {key: value}} into the flag --{section}.{key} and
+	parses them with the question. Flags given after --config override the file.
+	"""
+	# 1. Get the config file path. The other command line flags are the question and the overrides
+	config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+	config_parser.add_argument("--config", type=str, required=True, help="YAML config file, e.g. config/ask_config.yaml")
+	config_args, override_arguments = config_parser.parse_known_args(argument_list)
+
+	with open(config_args.config, encoding="utf-8") as config_file:
+		config = yaml.safe_load(config_file)
+
+	# 2. Turn each setting of the file into its flag
+	config_arguments = []
+	for section in config:
+		section_settings = config[section]
+		if not isinstance(section_settings, dict):
+			raise ValueError(f"{section} in {config_args.config} must be a section holding settings.")
+		for key in section_settings:
+			config_arguments.append(f"--{section}.{key}")
+			config_arguments.append(str(section_settings[key]))
+
+	# 3. Parse the file's flags and then the overrides, so an override replaces the file's value
+	parser = argparse.ArgumentParser(description="Ask parameters", allow_abbrev=False)
+	parser.add_argument("--inputs.setup_path", dest="setup_path", type=str, required=True,
+		help="The best setup file that answers, e.g. outputs/jeep-gladiator-2023/setup/7e6457d773a0.json")
+	parser.add_argument("--inputs.pipeline_config_path", dest="pipeline_config_path", type=str, required=True,
+		help="The pipeline config the Pipeline reads")
+	parser.add_argument("--answer_eval.run_answer_eval", dest="run_answer_eval", type=str.lower, required=True,
+		choices=["true", "false"], help="true also judges the answer on faithfulness and relevance, with paid judge calls")
+	parser.add_argument("--question", dest="question", type=str, required=True,
+		help="The question to answer")
+	parsed_args = parser.parse_args(config_arguments + override_arguments)
+	parsed_args.run_answer_eval = parsed_args.run_answer_eval == "true"
+	return parsed_args
