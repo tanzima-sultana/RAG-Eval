@@ -30,7 +30,7 @@ It runs on a Jeep Gladiator 2023 owner's manual (one PDF, 418 pages) and 100 doc
     - Best setup: fixed chunks, FAISS HNSW + BM25, original query, reranking.
     - 102 eval questions (76 validation, 26 test) from 10 of the 100 filings.
     - Doc recall 0.59, answer correctness 0.57.
-    - The right document was retrieved for most validation questions, and 10 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
+    - The right document was retrieved for most validation questions, and 11 of 26 test answers were "I do not know", which lowered correctness. See [Analysis](#results-and-analysis).
   - **10-K ([FinanceBench](https://huggingface.co/datasets/PatronusAI/financebench))**
     - Best setup: fixed chunks, FAISS IVF + BM25, HyDE, no reranking.
     - 60 eval questions (45 validation, 15 test): 58 from 26 of the 100 filings, and 2 unanswerable ones added for this project.
@@ -408,7 +408,7 @@ The best setup of each eval set answered its test questions (25% of the set).
 | Eval set | Run | I do not know | Correctness | Faithfulness | Relevance |
 |---|---|---|---|---|---|
 | Jeep (RAGAS) | current | 0% | 0.973 | 0.980 | 0.980 |
-| 10-K (RAGAS) | - | 38% | 0.573 | 0.546 | 0.600 |
+| 10-K (RAGAS) | - | 42% | 0.573 | 0.546 | 0.600 |
 | 10-K (FinanceBench) | previous | 87% | 0.100 | 0.133 | 0.133 |
 | 10-K (FinanceBench) | current | 87% | 0.133 | 0.133 | 0.133 |
 
