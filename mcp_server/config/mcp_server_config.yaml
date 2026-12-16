@@ -1,7 +1,8 @@
 # The settings of the MCP server. Paths are relative to the repo root
 
 # The best setup file to serve. Everything except the query type is read from it; the query type is always original
-setup_path: outputs/jeep-gladiator-2023/setup/7e6457d773a0.json
+setup_path: outputs/financebench-10k/setup/01b00d1f8ca0.json
+# setup_path: outputs/jeep-gladiator-2023/setup/7e6457d773a0.json
 
 # true loads and saves retrieved results in the setup's retrieved folder, false does neither
 use_cache: false
@@ -11,13 +12,20 @@ max_question_length: 2000
 
 # The texts the agent reads. Rewrite them when setup_path points at another dataset
 tool_description: >-
-  Searches the Jeep Gladiator 2023 owner's manual. Use it for questions about the vehicle's features, controls,
-  safety, driving, maintenance and specifications. Cite the page of the passages you use.
+  Searches finance 10-K annual report filings. Use it for questions about a company's financial statements, segments,
+  risks and operations. Cite the file and page of the passages you use.
+# tool_description: >-
+#   Searches the Jeep Gladiator 2023 owner's manual. Use it for questions about the vehicle's features, controls,
+#   safety, driving, maintenance and specifications. Cite the page of the passages you use.
 
 server_instructions: >-
-  This server searches the Jeep Gladiator 2023 owner's manual. Use the retrieve tool for questions about this
-  vehicle, and cite the file and page of the passages you use.
+  This server searches finance 10-K filings. Use the retrieve tool for questions about these filings, and cite the
+  file and page of the passages you use.
+# server_instructions: >-
+#   This server searches the Jeep Gladiator 2023 owner's manual. Use the retrieve tool for questions about this
+#   vehicle, and cite the file and page of the passages you use.
 
 question_id_description: The id of the question, returned as given in the response.
 
-question_description: One question about the Jeep Gladiator 2023 owner's manual.
+question_description: One question about a company's 10-K filing, naming the company and fiscal year.
+# question_description: One question about the Jeep Gladiator 2023 owner's manual.

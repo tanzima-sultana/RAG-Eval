@@ -11,6 +11,7 @@ Always remember these before any task that is answering question or code impleme
 4. Never analyze data or output: never analyze output unless asked, and never analyze anything data or stored outputs (chunks, docs, eval set, queries, retrieved results).
 5. Recommend the industry standard: suggest only the standard when askign what to do here, never based on the old code and never to make the output or scores better, and name the practice. Never bias the suggestion to make the output better or code implementation simplier. Sate all the possible standards and let user decide. Dont try to push or steer. 
 6. No saved plans; ask: never refer to past plans. The plan is what you say, and if I'm unsure I ask what it is.
+7. Do not guess, assume, infer or think. 
 
 ## Code style
 
