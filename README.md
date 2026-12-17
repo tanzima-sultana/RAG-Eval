@@ -1,6 +1,8 @@
 # RAG-Eval
 
-A production-style RAG pipeline built layer by layer, from document ingestion to answer evaluation, benchmarks various chunking, indexing, query transformations, hybrid search, and cross-encoder reranking and finds the best combination of these for serving (for example, a FastAPI endpoint or the ask feature) and for MCP retrieval. It runs on two corpora: the 2023 Jeep Gladiator owner's manual (one 418-page PDF) and 100 finance 10-K filings in PDF form. 
+A production-style RAG pipeline built layer by layer, from document ingestion to answer evaluation, benchmarks various chunking, indexing, query transformations, hybrid search, and cross-encoder reranking and finds the best combination of these for serving (for example, a FastAPI endpoint or the ask feature) and for MCP retrieval. 
+
+It runs on two corpora: the 2023 Jeep Gladiator owner's manual (one 418-page PDF) and 100 finance 10-K filings in PDF form. 
 
 ### Features
 
